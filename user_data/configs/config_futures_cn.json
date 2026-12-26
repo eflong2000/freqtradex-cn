@@ -1,0 +1,61 @@
+{
+    "_comment": "freqtradex-cn 国内期货回测配置（10 品种 5m 起步，D3 拍板）。上游 config_futures.json 国内化版：exchange.name=binance 为数据目录约定（回测不连交易所，国内数据存 user_data/data/binance/futures/）；pair 格式 {SYM}/CN:CN（base=品种, quote=CN, settle=CN）。成本模型（手续费/滑点/保证金）Phase 3.2 落，当前 stake_amount/fee 为占位值，不得用于下结论。",
+    "max_open_trades": 6,
+    "stake_currency": "CNY",
+    "stake_amount": 100000,
+    "tradable_balance_ratio": 0.99,
+    "fiat_display_currency": "CNY",
+    "dry_run": true,
+    "dry_run_wallet": 100000,
+    "cancel_open_orders_on_exit": false,
+    "trading_mode": "futures",
+    "margin_mode": "isolated",
+    "unfilledtimeout": {
+        "entry": 10,
+        "exit": 10,
+        "exit_timeout_count": 0,
+        "unit": "minutes"
+    },
+    "entry_pricing": {
+        "price_side": "same",
+        "use_order_book": true,
+        "order_book_top": 1
+    },
+    "exit_pricing": {
+        "price_side": "same",
+        "use_order_book": true,
+        "order_book_top": 1
+    },
+    "exchange": {
+        "name": "binance",
+        "key": "",
+        "secret": "",
+        "ccxt_config": {},
+        "ccxt_async_config": {},
+        "pair_whitelist": [
+            "AU/CN:CN",
+            "AG/CN:CN",
+            "JM/CN:CN",
+            "SC/CN:CN",
+            "M/CN:CN",
+            "MA/CN:CN",
+            "TA/CN:CN",
+            "RB/CN:CN",
+            "SA/CN:CN",
+            "RU/CN:CN"
+        ],
+        "pair_blacklist": []
+    },
+    "pairlists": [
+        {
+            "method": "StaticPairList"
+        }
+    ],
+    "dataformat_ohlcv": "feather",
+    "bot_name": "chan_futures_cn",
+    "initial_state": "running",
+    "force_entry_enable": false,
+    "internals": {
+        "process_throttle_secs": 5
+    }
+}

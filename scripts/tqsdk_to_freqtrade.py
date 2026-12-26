@@ -1,0 +1,115 @@
+#!/usr/bin/env python
+"""天勤 DataDownloader CSV → freqtrade feather 转换层（freqtradex-cn）
+
+输入：小尼 12-26 天勤数据（Harness/quant_research/l2_liquidation_20261226/data/raw/{SYM}_{tf}.csv）
+  列：datetime(北京时间, tz-naive), datetime_nano, {KQ.m@XXX.sym}.open/high/low/close, volume, open_oi, close_oi
+输出：freqtrade 数据目录 {dst}/{SYM}_CN_CN-{tf}-futures.feather
+  列：date(ms, UTC) / open / high / low / close / volume（freqtrade 标准 6 列）
+  附加：{SYM}_CN_CN-{tf}-open_interest.feather（open_oi/close_oi 独立落盘，不混入标准格式）
+
+铁律（口径先写死，不回调）：
+  - 时区：天勤 datetime = 北京时间 naive → 减 8h → UTC。夜盘 21:00 北京 = 13:00 UTC 同日；
+    夜盘 02:30 北京 = 前一日 18:30 UTC（K 线序列仍按时间升序，freqtrade 不关心自然日归属）
+  - 价格：raw as returned，不做复权、不做换月处理（换月口径在 Phase 2.2 单独写死）
+  - volume：天勤 bar 成交量（手）原值直传；OI 进附加文件不混入
+  - pair 命名：{SYM}/CN:CN（base=品种, quote=CN, settle=CN），文件名 {SYM}_CN_CN-{tf}-futures.feather
+
+用法：
+  python scripts/tqsdk_to_freqtrade.py --src <csv目录> --dst <freqtrade数据目录> --tf 5m [--symbols AU AG JM ...]
+  缺省 symbols = 全部 10 品种（au/ag/jm/sc/m/ma/ta/rb/sa/ru）
+"""
+import argparse
+import re
+import sys
+from pathlib import Path
+
+import pandas as pd
+
+# 品种：文件前缀 → 标准简码（与 symbol_info_10.csv 对齐）
+DEFAULT_SYMBOLS = ["AU", "AG", "JM", "SC", "M", "MA", "TA", "RB", "SA", "RU"]
+
+# 天勤列名模式：{cont}.{field}，field ∈ open/high/low/close/volume/open_oi/close_oi
+_FIELD_PAT = re.compile(r"^(?P<cont>KQ\.m@.+?)\.(?P<field>open|high|low|close|volume|open_oi|close_oi)$")
+
+
+def parse_frame(csv_path: Path) -> tuple[str, pd.DataFrame, pd.DataFrame]:
+    """读单个天勤 CSV，返回 (symbol, 标准6列frame, OI frame)。"""
+    df = pd.read_csv(csv_path)
+    # 解析品种列（取第一列 KQ.m@ 开头的列名提取 symbol）
+    cont_cols = [c for c in df.columns if c.startswith("KQ.m@")]
+    if not cont_cols:
+        raise ValueError(f"{csv_path}: 无 KQ.m@ 列，格式不符")
+    cont = _FIELD_PAT.match(cont_cols[0]).group("cont")
+    # 主连代码 → symbol：KQ.m@SHFE.ag → AG；KQ.m@CZCE.MA → MA；KQ.m@DCE.jm → JM；KQ.m@INE.sc → SC
+    m = re.match(r"KQ\.m@[A-Z]+\.(?P<sym>.+)", cont)
+    if not m:
+        raise ValueError(f"{csv_path}: 主连代码 {cont} 无法解析 symbol")
+    sym = m.group("sym").upper()
+
+    # 时间：北京时间 naive → UTC
+    dt_utc = pd.to_datetime(df["datetime"]) - pd.Timedelta(hours=8)
+
+    std = pd.DataFrame({
+        "date": dt_utc,
+        "open": df[f"{cont}.open"],
+        "high": df[f"{cont}.high"],
+        "low": df[f"{cont}.low"],
+        "close": df[f"{cont}.close"],
+        "volume": df[f"{cont}.volume"],
+    })
+    oi = pd.DataFrame({
+        "date": dt_utc,
+        "open_oi": df[f"{cont}.open_oi"],
+        "close_oi": df[f"{cont}.close_oi"],
+    })
+    return sym, std, oi
+
+
+def qc_frame(sym: str, tf: str, std: pd.DataFrame, src_rows: int) -> None:
+    """行数一致 + date 升序 + 无 NaN + OHLC 合法（与小尼 30/30 QC 同口径）。"""
+    assert len(std) == src_rows, f"{sym} {tf}: 行数 {len(std)} != 源 {src_rows}"
+    assert std["date"].is_monotonic_increasing, f"{sym} {tf}: date 非升序"
+    assert not std[["open", "high", "low", "close", "volume"]].isna().any().any(), f"{sym} {tf}: 存在 NaN"
+    assert (std["low"] <= std["high"]).all(), f"{sym} {tf}: low>high 非法"
+    assert (std["low"] <= std["open"]).all() and (std["open"] <= std["high"]).all(), f"{sym} {tf}: open 出界"
+    assert (std["low"] <= std["close"]).all() and (std["close"] <= std["high"]).all(), f"{sym} {tf}: close 出界"
+    print(f"[QC OK] {sym} {tf}: {len(std)} 行 · {std['date'].min()} → {std['date'].max()} (UTC)")
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--src", required=True, help="天勤 CSV 目录")
+    ap.add_argument("--dst", required=True, help="freqtrade 数据目录（如 user_data/data/binance/futures）")
+    ap.add_argument("--tf", default="5m", help="周期 5m/1m/60m")
+    ap.add_argument("--symbols", nargs="+", default=None, help="品种列表（缺省=10 品种）")
+    args = ap.parse_args()
+
+    src_dir = Path(args.src)
+    dst_dir = Path(args.dst)
+    dst_dir.mkdir(parents=True, exist_ok=True)
+    symbols = args.symbols or DEFAULT_SYMBOLS
+
+    done, failed = [], []
+    for sym in symbols:
+        src_file = src_dir / f"{sym}_{args.tf}.csv"
+        if not src_file.exists():
+            failed.append((sym, "源文件不存在"))
+            continue
+        try:
+            sym_parsed, std, oi = parse_frame(src_file)
+            qc_frame(sym, args.tf, std, len(pd.read_csv(src_file)))
+            pair = f"{sym}_CN_CN-{args.tf}"
+            std.to_feather(dst_dir / f"{pair}-futures.feather")
+            oi.to_feather(dst_dir / f"{pair}-open_interest.feather")
+            done.append(sym)
+        except Exception as e:  # noqa: BLE001 转换失败逐品种报，不中断
+            failed.append((sym, str(e)))
+    print(f"[DONE] 转换完成 {len(done)}/{len(symbols)}: {done}")
+    if failed:
+        print(f"[FAIL] {failed}")
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
