@@ -1,0 +1,48 @@
+# Phase 3 流水线复用配置模板（2026-12-27 龙哥裁「管道工具化」落地）
+#
+# 目标：下一轮 L2 候选进入时，不重写验证脚本，只填本文件。
+# 用法：pipeline_run.py --stage repro --pipeline-config <本文件> [--datadir ...]
+#
+# 字段说明：
+#   strategy:        候选策略类名（freqtrade user_data/strategies/ 下）
+#   datadir:         实跑数据目录（换月剔除口径的 manifest 所在目录）
+#   timerange:       全样本区间（与预注册基准一致）
+#   repro_baseline:  预注册复现基准 {trades, pct, winrate}——首跑 repro 逐位比对
+#   preflight:       准入检查项清单（checked=true 的项被硬闸校验）
+#                    - killzone_neutralized: 适配层 killzone 是否已中性化/禁用
+#                    - zone_sensitivity_closed: 换月窗口敏感性是否已关闭
+#                    - data_manifest: 数据 manifest 在位且内容有效
+#                    - strategy_sha_frozen: 上游策略 SHA 冻结校验（码哥 P2-2，待实现）
+#   wf:              WF 阶段参数
+#     fold_months / purge_days / warmup_days / start / end
+#   metadata:        元数据检查项（按来源可信度加权，码哥新咬/龙哥裁）
+#                    - limit_pct_source: 涨跌停阈值来源（交易所规则/经验值/文献）
+#                    - label_horizon: 标签前向收益窗口定义（挂账：未定义）
+#                    - purge_width_basis: purge 宽度依据=label_horizon（挂账）
+
+strategy: ChanSmartMoneyStrategyCN
+datadir: user_data/data/zw24
+timerange: "20200102-20261225"
+
+repro_baseline:
+  trades: 205
+  pct: 78.78
+  winrate: 55.6
+
+preflight:
+  killzone_neutralized: true
+  zone_sensitivity_closed: true
+  data_manifest: true
+  strategy_sha_frozen: false   # 码哥 P2-2 挂账：上游 SHA 冻结校验待实现
+
+wf:
+  start: "20210101"
+  end: "20261225"
+  fold_months: 6
+  purge_days: 14
+  warmup_days: 90
+
+metadata:
+  limit_pct_source: "现行规则表（经验值，未经交易所官网逐品种核验）"
+  label_horizon: "未定义（挂账：Phase 3 元数据需补）"
+  purge_width_basis: "14 天拍脑袋（挂账：应改为 label_horizon 依据）"
