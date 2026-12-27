@@ -1,15 +1,32 @@
-"""ChanSmartMoneyStrategyCN —— freqtradeX 主力策略的国内期货版（Phase 2 smoke 用）
+"""ChanSmartMoneyStrategyCN —— freqtradeX 主力策略的国内期货版（Phase 2.2 国内化）
 
 与上游 ChanSmartMoneyStrategy 的差异（全部显式声明，口径先写死）：
   1. ML 门控默认关（enable_ml_gate=False）——收官铁律：ML 门控 OOF 判别力未证实
      （AUC 0.491），运行不部署；代码全量保留（D2=A），升级=今后另立项
   2. BTC 市场锚中性化（smc_btc_trend=0）——国内期货无加密市场锚；
-     regime 替代方案（涨跌停/换月/夜盘）在 Phase 2.2 单独写死，此处仅 smoke 跑通
-  3. 无 funding rate——上游策略若读 funding 数据按 0 处理（Phase 2.2 核对）
+     regime 替代方案（涨跌停/换月/夜盘）Phase 2.2 逐步落，killzone 一并重定义（码哥 P2-3 挂账）
+  3. 无 funding rate——策略代码零 funding 引用；引擎层数据缺失自动按 0（已核对，无改动）
+  4. 换月剔除窗口——数据层已剔除（scripts/tqsdk_to_freqtrade.py --roll-records，
+     双源=官方切换∪OI反超，zone=[b-12,b+11] 24 根 5m；龙哥 12-27 裁死：剔除不向前复权）
+  5. 涨跌停约束——cn_limit_hit 过滤入出场信号（口径见 LIMIT_PCT 注释）
 
 上游原文件（ChanSmartMoneyStrategy.py）一字不改，本文件为唯一国内化入口。
 """
 from ChanSmartMoneyStrategy import ChanSmartMoneyStrategy
+
+# 伪装 pair → 品种 反查（与 scripts/tqsdk_to_freqtrade.py CN_MASK_MAP 镜像，改动须同步两处）
+PAIR2SYM = {
+    "BTC/USDT:USDT": "AU",
+    "ETH/USDT:USDT": "AG",
+    "SOL/USDT:USDT": "JM",
+    "BNB/USDT:USDT": "SC",
+    "XRP/USDT:USDT": "M",
+    "DOGE/USDT:USDT": "MA",
+    "ADA/USDT:USDT": "TA",
+    "AVAX/USDT:USDT": "RB",
+    "LINK/USDT:USDT": "SA",
+    "LTC/USDT:USDT": "RU",
+}
 
 
 class ChanSmartMoneyStrategyCN(ChanSmartMoneyStrategy):
@@ -19,11 +36,61 @@ class ChanSmartMoneyStrategyCN(ChanSmartMoneyStrategy):
     # 国内期货无 BTC 市场锚：不加载 informative pair，_add_btc_regime 直写中性列
     market_anchor_pair = None
 
+    # 涨跌停幅度（现行交易所规则近似值；历史分段+官方核验留 Phase 3.2+）：
+    # AU 沪金8% / AG 沪银9% / JM 焦煤8% / SC 原油8% / M 豆粕6% / MA 甲醇7% /
+    # TA PTA6% / RB 螺纹5% / SA 纯碱7% / RU 橡胶6%
+    LIMIT_PCT = {
+        "AU": 0.08, "AG": 0.09, "JM": 0.08, "SC": 0.08, "M": 0.06,
+        "MA": 0.07, "TA": 0.06, "RB": 0.05, "SA": 0.07, "RU": 0.06,
+    }
+
     def informative_pairs(self):
         return []
 
     def _add_btc_regime(self, df, metadata):
         # 中性直通：BTC 闸门失效（0 既不满足强势也不满足弱势），全通道无市场锚门控
-        # regime 重做（Phase 2.2）：涨跌停/换月/夜盘分段的市场状态定义
+        # regime 重做（Phase 2.2）：涨跌停/换月/夜盘分段的市场状态定义 + killzone 重定义
         df["smc_btc_trend"] = 0
         return df
+
+    # ---- 涨跌停约束 ----
+    # 口径（近似，写死）：单根 bar 涨跌幅度 ≥ limit_pct，或 open 相对前收跳空 ≥ limit_pct
+    # （两大触板形态近似：盘中封板 / 开盘即封板）。逐品种阈值用现行规则；
+    # 真实涨跌停价=昨结算价×(1±N%)，历史分段与官方核验留 Phase 3.2+。
+    def _add_cn_limit(self, df, metadata):
+        sym = PAIR2SYM.get(metadata["pair"], "AU")
+        lim = self.LIMIT_PCT.get(sym, 0.10)
+        prev_close = df["close"].shift(1)
+        bar_ret = df["close"].pct_change().abs()
+        gap_ret = (df["open"] / prev_close - 1).abs()
+        df["cn_limit_hit"] = ((bar_ret >= lim) | (gap_ret >= lim)).fillna(False)
+        return df
+
+    def populate_indicators(self, dataframe, metadata):
+        dataframe = super().populate_indicators(dataframe, metadata)
+        dataframe = self._add_cn_limit(dataframe, metadata)
+        return dataframe
+
+    def populate_entry_trend(self, dataframe, metadata):
+        dataframe = super().populate_entry_trend(dataframe, metadata)
+        # 触板 bar 信号不可成交（封板无法入场）
+        dataframe["enter_long"] = (dataframe["enter_long"] & ~dataframe["cn_limit_hit"]).astype(int)
+        dataframe["enter_short"] = (dataframe["enter_short"] & ~dataframe["cn_limit_hit"]).astype(int)
+        return dataframe
+
+    def populate_exit_trend(self, dataframe, metadata):
+        dataframe = super().populate_exit_trend(dataframe, metadata)
+        # 触板 bar 出场信号同样不可成交（封板无法出场）
+        if "exit_long" in dataframe.columns:
+            dataframe["exit_long"] = (dataframe["exit_long"] & ~dataframe["cn_limit_hit"]).astype(int)
+        if "exit_short" in dataframe.columns:
+            dataframe["exit_short"] = (dataframe["exit_short"] & ~dataframe["cn_limit_hit"]).astype(int)
+        return dataframe
+
+    def custom_exit(self, pair, trade, current_time, current_rate, current_profit, **kwargs):
+        # 触板 bar 不出场（涨跌停无法成交；止损/止盈顺延到下一可成交 bar）
+        df, _ = self.dp.get_analyzed_dataframe(pair, self.timeframe)
+        row = df.loc[df["date"] == current_time]
+        if not row.empty and "cn_limit_hit" in row.columns and bool(row.iloc[0]["cn_limit_hit"]):
+            return None
+        return super().custom_exit(pair, trade, current_time, current_rate, current_profit, **kwargs)

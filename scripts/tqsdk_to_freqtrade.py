@@ -95,12 +95,35 @@ def qc_frame(sym: str, tf: str, std: pd.DataFrame, src_ohlcv: pd.DataFrame) -> N
     print(f"[QC OK] {sym} {tf}: {len(std)} 行 · 值级逐位一致 · {std['date'].min()} → {std['date'].max()} (UTC)")
 
 
+def apply_roll_exclusion(sym: str, std: pd.DataFrame, roll_csv: Path) -> tuple[pd.DataFrame, list]:
+    """换月剔除窗口（龙哥 12-27 裁死：剔除换月窗口，不前复权）。
+
+    窗口 = roll_records 的 zone [zone_start_dt, zone_end_dt]（北京时间，转 UTC 后闭区间剔除）。
+    双源判定（roll_records 自身口径）：官方 KQ.m@ 切换日 ∪ daily close_oi 反超(ratio>1.4 或 <1/1.4)。
+    返回 (剔除后frame, 剔除记录列表)。"""
+    rolls = pd.read_csv(roll_csv, encoding="utf-8-sig")
+    rolls = rolls[rolls["product"] == sym.lower()]
+    mask = pd.Series(False, index=std.index)
+    records = []
+    for _, r in rolls.iterrows():
+        zs = (pd.Timestamp(str(r["zone_start_dt"])) - pd.Timedelta(hours=8)).tz_localize("UTC")
+        ze = (pd.Timestamp(str(r["zone_end_dt"])) - pd.Timedelta(hours=8)).tz_localize("UTC")
+        hit = (std["date"] >= zs) & (std["date"] <= ze)
+        mask |= hit
+        records.append({"roll_date": str(r["roll_date"]), "zone_utc": [str(zs), str(ze)],
+                        "n_excluded": int(hit.sum()),
+                        "old_contract": str(r.get("old_contract", "")),
+                        "new_contract": str(r.get("new_contract", ""))})
+    return std[~mask], records
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--src", required=True, help="天勤 CSV 目录")
-    ap.add_argument("--dst", required=True, help="freqtrade 数据目录（如 user_data/data/binance/futures）")
+    ap.add_argument("--dst", required=True, help="freqtrade 数据目录（须与 config exchange 对应：本仓=user_data/data/binanceusdm/futures）")
     ap.add_argument("--tf", default="5m", help="周期 5m/1m/60m")
     ap.add_argument("--symbols", nargs="+", default=None, help="品种列表（缺省=10 品种）")
+    ap.add_argument("--roll-records", default=None, help="换月剔除 roll_records.csv（缺省=不剔除，raw 全量）")
     args = ap.parse_args()
 
     src_dir = Path(args.src)
@@ -109,6 +132,7 @@ def main() -> int:
     symbols = args.symbols or DEFAULT_SYMBOLS
 
     done, failed = [], []
+    manifest_all = {}
     # freqtrade timeframe 文件名映射：60m→1h（freqtrade 内部 60m=1h 但文件名按传入字符串）
     tf_file = {"60m": "1h"}.get(args.tf, args.tf)
     for sym in symbols:
@@ -119,13 +143,31 @@ def main() -> int:
         try:
             sym_parsed, std, oi, src_ohlcv = parse_frame(src_file)
             qc_frame(sym, args.tf, std, src_ohlcv)
+            excl_records = []
+            if args.roll_records:
+                std, excl_records = apply_roll_exclusion(sym, std, Path(args.roll_records))
+                oi = oi.loc[std.index]
+                print(f"[换月剔除] {sym} {args.tf}: 剔除 {len(src_ohlcv) - len(std)} 行 / {len(excl_records)} 个窗口")
             pair = f"{CN_MASK_MAP[sym]}-{tf_file}"
             std.to_feather(dst_dir / f"{pair}-futures.feather")
             oi.to_feather(dst_dir / f"{pair}-open_interest.feather")
             done.append(sym)
+            if excl_records:
+                manifest_all[sym] = excl_records
         except Exception as e:  # noqa: BLE001 转换失败逐品种报，不中断
             failed.append((sym, str(e)))
     print(f"[DONE] 转换完成 {len(done)}/{len(symbols)}: {done}")
+    if manifest_all:
+        import json as _json
+        mf = dst_dir / f"roll_exclusion_manifest_{args.tf}.json"
+        mf.write_text(_json.dumps({
+            "schema": "roll_exclusion_manifest/v1",
+            "tf": args.tf,
+            "rule": "zone=[roll_records.zone_start_dt, zone_end_dt] 北京时间-8h→UTC 闭区间剔除；双源=官方切换∪OI反超(ratio>1.4或<1/1.4)",
+            "roll_records_source": str(args.roll_records),
+            "per_symbol": manifest_all,
+        }, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
+        print(f"[MANIFEST] {mf}")
     if failed:
         print(f"[FAIL] {failed}")
         return 1
