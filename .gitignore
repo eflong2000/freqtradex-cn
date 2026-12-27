@@ -16,3 +16,4 @@ user_data/.cache/
 user_data/pipeline_out/
 user_data/strategies/ChanAblation_*.py
 user_data/strategies/ChanShadow_*.py
+user_data/_gen_strategies/

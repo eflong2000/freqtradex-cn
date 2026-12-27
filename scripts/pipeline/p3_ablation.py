@@ -21,7 +21,8 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 PY = REPO / ".venv" / "Scripts" / "python.exe"
-STRAT_DIR = REPO / "user_data" / "strategies"
+# 变体生成目录独立于生产策略目录（码哥 P2-3：防 list-strategies 把变体当生产策略）
+GEN_DIR = REPO / "user_data" / "_gen_strategies"
 
 PRESET_CLASS = {
     "base": {"smc_gate": "True", "btc_gate": "False", "ml_gate": "False"},
@@ -32,8 +33,11 @@ PRESET_CLASS = {
 
 
 def gen_variant(preset: str) -> str:
+    if preset not in PRESET_CLASS:  # 白名单校验：preset 名必须先过表再拼类名/文件名（码哥 P2-3）
+        raise ValueError(f"未知 preset {preset}，白名单: {list(PRESET_CLASS)}")
     cfg = PRESET_CLASS[preset]
     cls = f"ChanAblation_{preset}"
+    GEN_DIR.mkdir(parents=True, exist_ok=True)
     body = (
         "'''消融变体 " + preset + "（p3_ablation.py 自动生成，勿手改）'''\n"
         "from ChanAblationCN import ChanAblationCN\n\n\n"
@@ -42,7 +46,7 @@ def gen_variant(preset: str) -> str:
         "    btc_gate = " + cfg["btc_gate"] + "\n"
         "    ml_gate = " + cfg["ml_gate"] + "\n"
     )
-    (STRAT_DIR / f"{cls}.py").write_text(body, encoding="utf-8")
+    (GEN_DIR / f"{cls}.py").write_text(body, encoding="utf-8")
     return cls
 
 
@@ -50,6 +54,7 @@ def run_backtest(strategy: str, datadir: str, config: str, timerange: str) -> di
     r = subprocess.run(
         [str(PY), "-m", "freqtrade", "backtesting",
          "--config", config, "--strategy", strategy,
+         "--strategy-path", str(GEN_DIR),
          "--timerange", timerange, "--cache", "none",
          "--timeframe", "1h", "--timeframe-detail", "5m",
          "--datadir", datadir],

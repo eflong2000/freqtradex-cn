@@ -9,6 +9,7 @@ pre-flight 三查（任一不通过 exit 2，绝不放行）：
   3. 数据 manifest 在位：roll_exclusion_manifest_{5m,60m}.json
 """
 import argparse
+import os
 import re
 import sys
 from pathlib import Path
@@ -41,16 +42,29 @@ def check_zone_sensitivity() -> tuple[bool, str]:
     return False, "Phase2_2 记录未见敏感性关闭结论（12/24/36 三档未收口），拒绝执行"
 
 
-def check_data_manifest() -> tuple[bool, str]:
+def check_data_manifest(datadir: str | None) -> tuple[bool, str]:
+    """校验本次实跑数据目录的换月剔除 manifest（存在+JSON 可解析+per_symbol 非空）。"""
+    if not datadir:
+        return False, "未指定 --datadir，无法校验数据 manifest（--skip-preflight 或补 --datadir）"
+    dd = Path(datadir)
     missing = [f for f in ("roll_exclusion_manifest_5m.json", "roll_exclusion_manifest_60m.json")
-               if not (DATA_DIR / f).exists()]
+               if not (dd / "futures" / f).exists()]
     if missing:
-        return False, f"数据 manifest 缺失: {missing}"
-    return True, "数据 manifest 在位（5m/60m）"
+        return False, f"数据目录 {dd} 缺 manifest: {missing}"
+    try:
+        import json as _json
+        for f in ("roll_exclusion_manifest_5m.json", "roll_exclusion_manifest_60m.json"):
+            d = _json.loads((dd / "futures" / f).read_text(encoding="utf-8"))
+            per = d.get("per_symbol", {})
+            if not per:
+                return False, f"{f} 内容空（per_symbol 为空，疑陈旧/空 manifest）"
+    except Exception as e:  # noqa: BLE001
+        return False, f"manifest 解析失败: {e}"
+    return True, f"数据目录 {dd.name} manifest 在位且内容有效"
 
 
-def preflight() -> int:
-    checks = [check_killzone(), check_zone_sensitivity(), check_data_manifest()]
+def preflight(datadir: str | None = None) -> int:
+    checks = [check_killzone(), check_zone_sensitivity(), check_data_manifest(datadir)]
     all_ok = True
     for i, (ok, msg) in enumerate(checks, 1):
         print(f"[preflight {i}/3] {'PASS' if ok else 'FAIL'} - {msg}")
@@ -78,23 +92,29 @@ def run_stage(stage: str, args) -> int:
     if not script.exists():
         print(f"[error] 阶段脚本未实现: {script.name}")
         return 1
-    extra = " ".join(args.pass_args or [])
+    extra = args.pass_args or []
+    if args.datadir and "--datadir" not in extra:
+        extra = ["--datadir", args.datadir] + list(extra)
     import subprocess
     py = REPO / ".venv" / "Scripts" / "python.exe"
-    return subprocess.call([str(py), str(script)] + (extra.split() if extra else []))
+    return subprocess.call([str(py), str(script)] + list(extra))
 
 
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--stage", required=True, help="repro|wf|ablation|shadow|regime")
+    ap.add_argument("--datadir", default=None, help="本次实跑数据目录（pre-flight manifest 校验对象）")
     ap.add_argument("--skip-preflight", action="store_true", help="危险开关：跳过 pre-flight（仅调试用）")
     ap.add_argument("pass_args", nargs="*", help="透传给阶段脚本的参数")
     args = ap.parse_args()
 
     if not args.skip_preflight:
-        rc = preflight()
+        rc = preflight(args.datadir)
         if rc != 0:
             return rc
+        os.environ["PIPELINE_PREFLIGHT"] = "passed"
+    else:
+        os.environ["PIPELINE_PREFLIGHT"] = "skipped"
     return run_stage(args.stage, args)
 
 

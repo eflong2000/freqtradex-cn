@@ -23,7 +23,8 @@ from scipy.stats import spearmanr
 
 REPO = Path(__file__).resolve().parents[2]
 PY = REPO / ".venv" / "Scripts" / "python.exe"
-STRAT_DIR = REPO / "user_data" / "strategies"
+# 变体生成目录独立于生产策略目录（码哥 P2-3）
+GEN_DIR = REPO / "user_data" / "_gen_strategies"
 MASK = {"BTC/USDT:USDT": "AU", "ETH/USDT:USDT": "AG", "SOL/USDT:USDT": "JM",
         "BNB/USDT:USDT": "SC", "XRP/USDT:USDT": "M", "DOGE/USDT:USDT": "MA",
         "ADA/USDT:USDT": "TA", "AVAX/USDT:USDT": "RB", "LINK/USDT:USDT": "SA",
@@ -32,7 +33,8 @@ MASK = {"BTC/USDT:USDT": "AU", "ETH/USDT:USDT": "AG", "SOL/USDT:USDT": "JM",
 
 def run_threshold(score: int, datadir: str, config: str, timerange: str) -> dict:
     cls = f"ChanShadow_{score}"
-    (STRAT_DIR / f"{cls}.py").write_text(
+    GEN_DIR.mkdir(parents=True, exist_ok=True)
+    (GEN_DIR / f"{cls}.py").write_text(
         "'''邻域变体 smc_score_required=" + str(score) + "（p3_shadow.py 自动生成，勿手改）'''\n"
         "from ChanAblationCN import ChanAblationCN\n\n\n"
         "class " + cls + "(ChanAblationCN):\n"
@@ -41,6 +43,7 @@ def run_threshold(score: int, datadir: str, config: str, timerange: str) -> dict
     r = subprocess.run(
         [str(PY), "-m", "freqtrade", "backtesting",
          "--config", config, "--strategy", cls,
+         "--strategy-path", str(GEN_DIR),
          "--timerange", timerange, "--cache", "none",
          "--timeframe", "1h", "--timeframe-detail", "5m",
          "--datadir", datadir],
