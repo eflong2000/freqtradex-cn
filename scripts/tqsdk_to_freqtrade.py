@@ -95,10 +95,11 @@ def qc_frame(sym: str, tf: str, std: pd.DataFrame, src_ohlcv: pd.DataFrame) -> N
     print(f"[QC OK] {sym} {tf}: {len(std)} 行 · 值级逐位一致 · {std['date'].min()} → {std['date'].max()} (UTC)")
 
 
-def apply_roll_exclusion(sym: str, std: pd.DataFrame, roll_csv: Path) -> tuple[pd.DataFrame, list]:
+def apply_roll_exclusion(sym: str, std: pd.DataFrame, roll_csv: Path, zone_half: int | None = None) -> tuple[pd.DataFrame, list]:
     """换月剔除窗口（龙哥 12-27 裁死：剔除换月窗口，不前复权）。
 
-    窗口 = roll_records 的 zone [zone_start_dt, zone_end_dt]（北京时间，转 UTC 后闭区间剔除）。
+    窗口缺省 = roll_records 自带 zone [zone_start_dt, zone_end_dt]（北京时间，转 UTC 闭区间剔除）。
+    zone_half=N 时从 boundary 重算：zone=[boundary-N×5min, boundary+(N-1)×5min]（敏感性测试 12/24/36 用）。
     双源判定（roll_records 自身口径）：官方 KQ.m@ 切换日 ∪ daily close_oi 反超(ratio>1.4 或 <1/1.4)。
     返回 (剔除后frame, 剔除记录列表)。"""
     rolls = pd.read_csv(roll_csv, encoding="utf-8-sig")
@@ -106,8 +107,14 @@ def apply_roll_exclusion(sym: str, std: pd.DataFrame, roll_csv: Path) -> tuple[p
     mask = pd.Series(False, index=std.index)
     records = []
     for _, r in rolls.iterrows():
-        zs = (pd.Timestamp(str(r["zone_start_dt"])) - pd.Timedelta(hours=8)).tz_localize("UTC")
-        ze = (pd.Timestamp(str(r["zone_end_dt"])) - pd.Timedelta(hours=8)).tz_localize("UTC")
+        if zone_half is not None:
+            b = pd.Timestamp(str(r["boundary_dt"])) - pd.Timedelta(hours=8)
+            zs = b - pd.Timedelta(minutes=5 * zone_half)
+            ze = b + pd.Timedelta(minutes=5 * (zone_half - 1))
+        else:
+            zs = pd.Timestamp(str(r["zone_start_dt"])) - pd.Timedelta(hours=8)
+            ze = pd.Timestamp(str(r["zone_end_dt"])) - pd.Timedelta(hours=8)
+        zs, ze = zs.tz_localize("UTC"), ze.tz_localize("UTC")
         hit = (std["date"] >= zs) & (std["date"] <= ze)
         mask |= hit
         records.append({"roll_date": str(r["roll_date"]), "zone_utc": [str(zs), str(ze)],
@@ -124,6 +131,7 @@ def main() -> int:
     ap.add_argument("--tf", default="5m", help="周期 5m/1m/60m")
     ap.add_argument("--symbols", nargs="+", default=None, help="品种列表（缺省=10 品种）")
     ap.add_argument("--roll-records", default=None, help="换月剔除 roll_records.csv（缺省=不剔除，raw 全量）")
+    ap.add_argument("--roll-zone-half", type=int, default=None, help="换月窗口半宽N根5m：zone=[boundary-N×5min, boundary+(N-1)×5min]（敏感性 12/24/36；缺省=用 roll_records 自带 zone）")
     args = ap.parse_args()
 
     src_dir = Path(args.src)
@@ -145,7 +153,7 @@ def main() -> int:
             qc_frame(sym, args.tf, std, src_ohlcv)
             excl_records = []
             if args.roll_records:
-                std, excl_records = apply_roll_exclusion(sym, std, Path(args.roll_records))
+                std, excl_records = apply_roll_exclusion(sym, std, Path(args.roll_records), args.roll_zone_half)
                 oi = oi.loc[std.index]
                 print(f"[换月剔除] {sym} {args.tf}: 剔除 {len(src_ohlcv) - len(std)} 行 / {len(excl_records)} 个窗口")
             pair = f"{CN_MASK_MAP[sym]}-{tf_file}"

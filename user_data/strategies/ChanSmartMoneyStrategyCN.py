@@ -36,6 +36,13 @@ class ChanSmartMoneyStrategyCN(ChanSmartMoneyStrategy):
     # 国内期货无 BTC 市场锚：不加载 informative pair，_add_btc_regime 直写中性列
     market_anchor_pair = None
 
+    # killzone 中性化（龙哥 12-27 裁：临时禁用优先于错位使用）——
+    # 上游 killzone_hours=(7,8,13,14,15,16) UTC 为伦敦/纽约开盘时段，与国内交易时段
+    # （日盘 01:00-07:00 UTC / 夜盘 13:00-18:30 UTC）系统性错位：活跃时段被误过滤、
+    # 非活跃时段被误放行。置空 → smc_killzone 恒 0 → 空头 3a/3b 闸门回到
+    # 「无 killzone 贡献」基线。国内 killzone 定义随 regime 重做（Phase 2.2 后续）一并落。
+    killzone_hours = ()
+
     # 涨跌停幅度（现行交易所规则近似值；历史分段+官方核验留 Phase 3.2+）：
     # AU 沪金8% / AG 沪银9% / JM 焦煤8% / SC 原油8% / M 豆粕6% / MA 甲醇7% /
     # TA PTA6% / RB 螺纹5% / SA 纯碱7% / RU 橡胶6%
