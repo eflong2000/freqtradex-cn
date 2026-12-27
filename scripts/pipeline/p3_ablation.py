@@ -173,6 +173,11 @@ def main() -> int:
         k: {kk: vv for kk, vv in v.items() if kk != "trade_pcts"}
         for k, v in results.items()
     }
+    # invalidated_ml_gate 字面字段（龙哥 12-28 裁当日清：旧 ml_gate 无效档作废事实入档）
+    manifest_results["invalidated_ml_gate"] = {
+        "trades": 141, "n_long": 0,
+        "note": "2026-12-27 旧 ml_gate 无效档（enable_ml_gate 未开致 0 多头，P0-1）已作废，数字不再引用",
+    }
     mf.write_text(json.dumps(manifest_results, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
     print(f"[ablation] manifest: {mf}")
     return 0

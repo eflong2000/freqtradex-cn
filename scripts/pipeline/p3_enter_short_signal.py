@@ -205,6 +205,12 @@ def main() -> int:
         "presets": args.presets, "smc_score_required": SMC_SCORE_REQUIRED,
         "status": status, "n_pairs": n_pairs, "n_mismatch_bars": len(mismatches),
         "n_enter_short_1": {"base": n_base1, "ml_gate": n_mg1},
+        "口径说明": ("n_enter_short_1 为全框口径（各档全部 enter_short=1 行，"
+                     "base=140/ml_gate=138）；status=identical 为交集逐位一致口径"
+                     "（交集内两档同=1 共 137 行，差异 bar=0）。交集外 enter_short=1 "
+                     "的 bar 恰为 4 个差异 bar（base 独有 3 + ml_gate 独有 1，"
+                     "全 chanS_1p，探针实测 2026-12-28），是空头成交 141/139 的"
+                     "快照映射，非门控作用空头。"),
         "mismatches_head": mismatches[:50],
     }, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
     print(f"[signal] manifest: {mf}")

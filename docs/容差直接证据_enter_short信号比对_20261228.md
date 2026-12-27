@@ -59,9 +59,9 @@
 
 ## 5. 产物清单
 
-- `scripts/pipeline/p3_enter_short_evidence.py`（条件②对照，可复跑）
-- `scripts/pipeline/p3_enter_short_signal.py`（条件①信号导出，可复跑；load_signals 从
-  zip 内 signals.pkl 读）
+- `scripts/pipeline/p3_enter_short_evidence.py`（条件②对照，已修可复跑）
+- `scripts/pipeline/p3_enter_short_signal.py`（条件①信号导出，已修可复跑——同构公式重算
+  enter_short；load_signals 从 zip 内 signals.pkl 读）
 - `user_data/configs/config_futures_cn_nofunds.json`（对照配置变体）
 - `user_data/pipeline_out/enter_short_evidence_20200102-20261225.json`（条件② manifest）
 - `user_data/pipeline_out/enter_short_signal_compare_20200102-20261225.json`（条件① manifest）
