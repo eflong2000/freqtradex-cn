@@ -44,10 +44,10 @@ freqtradex-cn/
 ```
 
 铁律（口径先写死，不回调）：
-- 时区：天勤北京时间 naive → UTC（−8h）；夜盘 02:30 北京 = 前一日 18:30 UTC
+- 时区：天勤北京时间 naive → UTC tz-aware（−8h）；夜盘 02:30 北京 = 前一日 18:30 UTC
 - 价格 raw as returned，不复权不换月（换月口径 Phase 2.2 单独写死）
 - volume=bar 成交量原值；OI 进 `-open_interest.feather` 附加文件
-- pair 命名 `{SYM}/CN:CN`，文件名 `{SYM}_CN_CN-{tf}-futures.feather`
+- **pair 伪装映射**（引擎 pair 校验无绕过口）：品种→Binance USD-M 真实 pair，真名对照 `docs/pair_mask.md`；60m 数据文件名用 1h（freqtrade 命名约定）
 - QC 与源 CSV 逐位一致（行数/OHLC/NaN），已与小尼 30/30 manifest 对齐（5m 总 1,342,326 行 / 60m 总 135,402 行）
 
 ## 环境（与小尼 12-26 冻结清单逐位一致）
@@ -58,16 +58,27 @@ freqtradex-cn/
 
 ## 回测（Phase 2 进行中）
 
+enc 基线（Phase 2.1 验收，已通过）：
+```bash
+.venv/Scripts/python.exe -m freqtrade backtesting \
+  --config user_data/configs/config_binance_repro.json \
+  --strategy ChanSmartMoneyStrategy \
+  --timerange 20240301-20260920 --cache none \
+  --timeframe 1h --timeframe-detail 5m
+# 结果：205 笔 +78.78% —— 与收官数字逐位一致
+```
+
+国内 smoke（10 品种 5m/1h，ChanSmartMoneyStrategyCN）：
 ```bash
 .venv/Scripts/python.exe -m freqtrade backtesting \
   --config user_data/configs/config_futures_cn.json \
-  --strategy ChanSmartMoneyStrategy \
+  --strategy ChanSmartMoneyStrategyCN \
   --timerange 20200102-20261225 --cache none \
-  --timeframe 1h --timeframe-detail 5m \
-  --pairs "AU/CN:CN" "AG/CN:CN" ...
+  --timeframe 1h --timeframe-detail 5m
 ```
 
-注意：国内无 funding rate，策略内 funding 相关逻辑置 0（Phase 2.2）；涨跌停/换月口径在 Phase 2.2 写死。
+注意：国内无 funding rate，策略内 funding 相关逻辑置 0（Phase 2.2）；涨跌停/换月口径在 Phase 2.2 写死；
+**USDT=CNY 语义占位**，金额口径 Phase 3.2 成本模型还原。
 
 ## 立项计划
 
