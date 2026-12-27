@@ -17,3 +17,13 @@ from ChanSmartMoneyStrategyCN import ChanSmartMoneyStrategyCN
 
 class ChanSmartMoneyStrategyCNML(ChanSmartMoneyStrategyCN):
     enable_ml_gate = True  # 唯一变量：ML 门控开
+
+    # ML 因子族的市场锚特征（btc_ret24/btc_atr）需要锚数据：
+    # CN 里 market_anchor_pair=None 会让 _ml_derived 调 dp.get_pair_dataframe(None) 崩。
+    # 实验口径：上游 BTC 锚位 → 国内 AU（黄金）占位锚——伪装映射 AU→BTC/USDT:USDT，
+    # 即 AU 品种自身走「锚币本币」分支，其余 9 品种加载 AU 数据作锚。
+    # （regime 层不受影响：CN 的 _add_btc_regime 仍中性化，smc_btc_trend 恒 0）
+    market_anchor_pair = "BTC/USDT:USDT"
+
+    def informative_pairs(self):
+        return [("BTC/USDT:USDT", "1h")]
