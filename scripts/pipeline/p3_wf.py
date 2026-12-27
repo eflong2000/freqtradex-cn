@@ -1,10 +1,14 @@
-"""P3-2 walk-forward / OOF（收官轮 2 的脚本化）：滚动原点 OOF 切分 + purge gap + 逐折统计
+"""P3-2 滚动切片（收官轮 2 的脚本化）：滚动时间切片 entry-cohort 评估 + purge gap + 逐折统计
 
 口径（写死）：
-  - 滚动原点：折窗不重叠；每折回测 timerange = 折起点前推 (warmup_days + purge_days) ~ 折终点
+  - 滚动切片：折窗不重叠；每折回测 timerange = 折起点前推 (warmup_days + purge_days) ~ 折终点
+  - 注意（2026-12-27 小尼复核 P0-2/P1-5）：本阶段无训练/参数选择，是滚动时间切片
+    （entry-cohort 评估），不是 walk-forward OOF / 嵌套参数选择。真 WF 需另写
+    train/test 嵌套流程（train 内选参，test 不含选择，purge=完整 label horizon + embargo）
   - purge gap（龙哥 12-27 裁示硬要求）：warmup 90 天后、折窗起点前留 purge_days=14 天；
     回测后按 trades 明细 open_date 过滤——只统计 open_date 落在折窗内的交易，
-    预热区/purge 区交易剔除（标签边界泄漏防护：open 在窗外的交易其 label 形成于窗外）
+    预热区/purge 区交易按 open_date 剔除（entry-cohort 过滤；⚠️≠标签边界 purge：
+    折内最后几天开仓、标签延伸到折外的交易仍被完整计入本折，见 P0-2 概念错配）
   - 折统计重算（不读 meta 总量）：折内 trades 的 Σprofit_abs / starting_balance × 100、
     胜率、笔数；报告含 per-fold 明细 + 折间方差（std/spread），不报单均值
   - 多重比较纪律：单折 p 值只报名义，不聚合宣称（收官教训 p=0.044）
@@ -33,9 +37,13 @@ PURGE_DAYS = 14    # purge gap：折窗起点前的隔离带（标签边界泄�
 
 
 def run_fold(strategy: str, datadir: Path, config: Path, fold_start: datetime,
-             fold_end: datetime) -> dict:
-    """单折回测：预热+purge 前置，折窗内交易重算统计。"""
-    bt_start = fold_start - timedelta(days=WARMUP_DAYS + PURGE_DAYS)
+             fold_end: datetime, purge_days: int) -> dict:
+    """单折回测：预热+purge 前置，折窗内交易重算统计。
+
+    purge_days 为显式入参（2026-12-27 小尼复核 P0-2 修复：此前只写进 manifest 未传给切分，
+    传 CLI --purge-days 实际仍按全局常量 14 跑，造成「元数据记录 ≠ 实际口径」静默错配）。
+    """
+    bt_start = fold_start - timedelta(days=WARMUP_DAYS + purge_days)
     r = subprocess.run(
         [str(PY), "-m", "freqtrade", "backtesting",
          "--config", str(config), "--strategy", strategy,
@@ -71,6 +79,7 @@ def run_fold(strategy: str, datadir: Path, config: Path, fold_start: datetime,
         "winrate": wins / len(in_fold) * 100 if in_fold else 0.0,
         "profit_factor": gross_win / gross_loss if gross_loss > 0 else float("inf"),
         "avg_profit_pct": float(np.mean([t["profit_ratio"] for t in in_fold]) * 100) if in_fold else 0.0,
+        "purge_days_used": purge_days,  # 实际用于切分的 purge（P0-2：manifest 自称值==实际值断言依据）
     }
 
 
@@ -101,7 +110,11 @@ def main() -> int:
 
     results = []
     for i, (s, e) in enumerate(folds, 1):
-        r = run_fold(args.strategy, Path(args.datadir), Path(args.config), s, e, )
+        r = run_fold(args.strategy, Path(args.datadir), Path(args.config), s, e, args.purge_days)
+        # P0-2 断言：manifest 自称 purge_days 必须等于实际用于切分的值（防「记录≠口径」静默错配）
+        if r["purge_days_used"] != args.purge_days:
+            print(f"[wf] ❌ 断言失败：折{i:02d} 实际 purge={r['purge_days_used']} ≠ 自称={args.purge_days}")
+            return 2
         results.append(r)
         print(f"[wf] 折{i:02d} {s.date()}~{e.date()}: 折内{r['trades']}笔 {r['pct']:+.2f}% "
               f"胜率{r['winrate']:.1f}% | 剔除预热区{r['excluded_warmup']}笔")
@@ -135,18 +148,26 @@ def main() -> int:
             print(f"    块长{blk:>2}: [{lo:+.2f}, {hi:+.2f}]（含0={'是' if lo <= 0 <= hi else '否'}）")
 
     # 分段 bootstrap CI（码哥增强：前 8 折 vs 后 4 折，近期衰减的区间估计）
+    # 2026-12-27 小尼复核 P1-2 修复：块长必须 < 段长——原实现 m=4 时块长恒 4，
+    # rng.integers(0, m-3=1) 恒取 0 → 每次重采样=原段本身 → CI 退化为点估计，不是置信区间
     if n >= 12:
-        print("  分段 bootstrap CI（前8折 vs 后4折，块长4，B=2000）:")
+        print("  分段 bootstrap CI（前8折 vs 后4折，B=2000）:")
         for label, seg in (("前8折", pcts[:8]), ("后4折", pcts[8:])):
             m = len(seg)
+            blk = 4 if m >= 8 else 2   # 后4折 n=4：块长 2（信息量极低，区间仅探索性）
             seg_means = []
             for _ in range(2000):
-                n_blk = int(np.ceil(m / 4))
-                idx = np.concatenate([rng.integers(0, m - 3, n_blk)[:, None]
-                                      + np.arange(4)[None, :]]).ravel()[:m]
+                n_blk = int(np.ceil(m / blk))
+                idx = np.concatenate([rng.integers(0, m - blk + 1, n_blk)[:, None]
+                                      + np.arange(blk)[None, :]]).ravel()[:m]
                 seg_means.append(seg[idx].mean())
+            uniq = len(set(round(float(v), 6) for v in seg_means))
+            if uniq == 1:
+                print(f"    ⚠️ {label} bootstrap 退化：重采样唯一值=1（CI=点估计，不作区间证据）")
             lo, hi = np.percentile(seg_means, [2.5, 97.5])
-            print(f"    {label} (n={m}): 均值 {seg.mean():+.2f}% CI [{lo:+.2f}, {hi:+.2f}]（含0={'是' if lo <= 0 <= hi else '否'}）")
+            note = "（n=4 信息量极低，仅探索性）" if m < 8 else ""
+            print(f"    {label} (n={m}, 块长{blk}): 均值 {seg.mean():+.2f}% "
+                  f"CI [{lo:+.2f}, {hi:+.2f}]（含0={'是' if lo <= 0 <= hi else '否'}）{note}")
 
     # manifest 落盘
     mf = REPO / "user_data" / "pipeline_out" / f"wf_{args.strategy}_{args.start}_{args.end}.json"

@@ -19,16 +19,20 @@ import sys
 import zipfile
 from pathlib import Path
 
+import numpy as np
+
 REPO = Path(__file__).resolve().parents[2]
 PY = REPO / ".venv" / "Scripts" / "python.exe"
 # 变体生成目录独立于生产策略目录（码哥 P2-3：防 list-strategies 把变体当生产策略）
 GEN_DIR = REPO / "user_data" / "_gen_strategies"
 
 PRESET_CLASS = {
-    "base": {"smc_gate": "True", "btc_gate": "False", "ml_gate": "False"},
-    "no_smc": {"smc_gate": "False", "btc_gate": "False", "ml_gate": "False"},
-    "btc_gate": {"smc_gate": "True", "btc_gate": "True", "ml_gate": "False"},
-    "ml_gate": {"smc_gate": "True", "btc_gate": "False", "ml_gate": "True"},
+    # enable_ml_gate 决定 populate_indicators 是否调 _add_ml_proba（上游 L110-111 默认关=ml_proba 恒 0）
+    # ml_gate 档必须同时开 enable_ml_gate，否则门控把全部多头清零（2026-12-27 小尼复核 P0-1 无效档根因）
+    "base": {"smc_gate": "True", "btc_gate": "False", "ml_gate": "False", "enable_ml_gate": "False"},
+    "no_smc": {"smc_gate": "False", "btc_gate": "False", "ml_gate": "False", "enable_ml_gate": "False"},
+    "btc_gate": {"smc_gate": "True", "btc_gate": "True", "ml_gate": "False", "enable_ml_gate": "False"},
+    "ml_gate": {"smc_gate": "True", "btc_gate": "False", "ml_gate": "True", "enable_ml_gate": "True"},
 }
 
 
@@ -49,6 +53,7 @@ def gen_variant(preset: str) -> str:
         "    smc_gate = " + cfg["smc_gate"] + "\n"
         "    btc_gate = " + cfg["btc_gate"] + "\n"
         "    ml_gate = " + cfg["ml_gate"] + "\n"
+        "    enable_ml_gate = " + cfg["enable_ml_gate"] + "\n"
     )
     (GEN_DIR / f"{cls}.py").write_text(body, encoding="utf-8")
     return cls
@@ -72,13 +77,21 @@ def run_backtest(strategy: str, datadir: str, config: str, timerange: str) -> di
         jf = [n for n in z.namelist() if n.endswith(".json")][0]
         d = json.loads(z.read(jf))
     s = d["strategy"][strategy]
+    trades = s["trades"] if isinstance(s["trades"], list) else []
+    n_long = sum(1 for t in trades if t.get("is_short") is False)
+    n_short = sum(1 for t in trades if t.get("is_short") is True)
+    # 逐笔收益贡献（pp，相对 starting_balance），供 Welch t / 离散度统计（P1-1 修复用）
+    trade_pcts = [t["profit_abs"] / s["starting_balance"] * 100 for t in trades]
     return {
-        "trades": len(s["trades"]) if isinstance(s["trades"], list) else s["trades"],
+        "trades": len(trades),
+        "n_long": n_long,
+        "n_short": n_short,
         "pct": s["profit_total_abs"] / s["starting_balance"] * 100,
         "winrate": s["winrate"] * 100,
         "profit_factor": s["profit_factor"],
         "max_drawdown_pct": s["max_drawdown_account"] * 100,
         "per_pair": {r["key"]: r["profit_total_pct"] for r in s["results_per_pair"]},
+        "trade_pcts": trade_pcts,
     }
 
 
@@ -108,16 +121,55 @@ def main() -> int:
         d = r["pct"] - base["pct"]
         print(f"  {preset:>9s}: {r['trades']:>3}笔 {r['pct']:>+7.2f}%  Δ={d:>+7.2f}pp")
 
-    # MDE（名义）
-    n = base["trades"]
-    if n > 30:
-        se = abs(base["pct"]) / (n ** 0.5)
-        mde = 1.96 * 2 ** 0.5 * se
-        print(f"\n[ablation] MDE(名义, n={n}): 单笔变异性近似下 ±{mde:.2f}pp —— 小于 MDE 的档位差异不构成证据")
+    # 两样本 Welch t（逐笔离散度，2026-12-27 替换原错误 MDE——原式把总收益绝对值当标准误，量纲错）
+    # 注：逐笔 iid 假设过于乐观（同时最多 3 仓、同品种/跨品种收益相关）；多档未做多重比较校正，
+    # 只报名义对照，不作显著性宣称（小尼 P1-1：正确做法=按日/周账户 PnL 块 bootstrap 或 SPA，随后批）
+    if base["trade_pcts"]:
+        print("\n[ablation] 逐笔离散度两样本 Welch t（vs base，名义对照）:")
+        bp = np.asarray(base["trade_pcts"])
+        for preset, r in results.items():
+            if preset == "base":
+                continue
+            tp = np.asarray(r["trade_pcts"])
+            m1, m2 = bp.mean(), tp.mean()
+            v1, v2 = bp.var(ddof=1), tp.var(ddof=1)
+            n1, n2 = len(bp), len(tp)
+            se = (v1 / n1 + v2 / n2) ** 0.5
+            t = (m1 - m2) / se if se > 0 else 0.0
+            df = (v1 / n1 + v2 / n2) ** 2 / ((v1 / n1) ** 2 / (n1 - 1) + (v2 / n2) ** 2 / (n2 - 1))
+            print(f"  {preset:>9s}: 单笔均值差 {m1 - m2:+.4f}pp  Welch t={t:+.2f} (df={df:.0f})")
+
+    # ml_gate 档自检（P0-1 防再犯：ML 门控只作用多头）
+    # 判据：①多头>0（否则=门控全灭，旧 bug 形态）②多头<base 多头（门控真在筛）
+    # ③空头差异在槽位竞争容差内——max_open_trades 有限时，多头被筛→仓位槽释放/占用时序变化，
+    #   空头成交集合必然轻微漂移（2026-12-27 实测：空头 139 vs 141，差异 3+1 笔集中在同一周）。
+    #   小尼建议的「空头==base 完全一致」在有限槽位下不可达，改判：差异 > max(3, 5%×base 空头)
+    #   才判代码级异常 exit 2，否则打印明细人工判读。
+    if "ml_gate" in results and base["n_long"] > 0:
+        mg = results["ml_gate"]
+        if mg["n_long"] <= 0:
+            print("\n[ablation] ❌ 自检失败：ml_gate 档多头数=0（门控未生效？enable_ml_gate 未开或模型缺失）→ exit 2")
+            return 2
+        if mg["n_long"] >= base["n_long"]:
+            print(f"\n[ablation] ❌ 自检失败：ml_gate 多头 {mg['n_long']} ≥ base 多头 {base['n_long']}（门控未在筛）→ exit 2")
+            return 2
+        d_short = abs(mg["n_short"] - base["n_short"])
+        tol = max(3, int(0.05 * base["n_short"]))
+        if d_short > tol:
+            print(f"\n[ablation] ❌ 自检失败：ml_gate 空头差 {d_short} > 槽位竞争容差 {tol}（疑似代码级异常影响空头）→ exit 2")
+            return 2
+        print(f"\n[ablation] ✅ ml_gate 自检通过：多头 {mg['n_long']}（base {base['n_long']}，筛掉 "
+              f"{base['n_long'] - mg['n_long']} 笔）、空头 {mg['n_short']} vs base {base['n_short']}"
+              f"（差 {d_short} ≤ 容差 {tol}，槽位竞争预期内）")
 
     mf = REPO / "user_data" / "pipeline_out" / f"ablation_{args.timerange}.json"
     mf.parent.mkdir(parents=True, exist_ok=True)
-    mf.write_text(json.dumps(results, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
+    # manifest 只存聚合值（trade_pcts 逐笔明细不入库，避免冗余）
+    manifest_results = {
+        k: {kk: vv for kk, vv in v.items() if kk != "trade_pcts"}
+        for k, v in results.items()
+    }
+    mf.write_text(json.dumps(manifest_results, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
     print(f"[ablation] manifest: {mf}")
     return 0
 

@@ -3,10 +3,11 @@
 用法：
   .venv/Scripts/python.exe scripts/pipeline/pipeline_run.py --stage repro|wf|ablation|shadow|regime [--config ...]
 
-pre-flight 三查（任一不通过 exit 2，绝不放行）：
+pre-flight 四查（任一不通过 exit 2，绝不放行）：
   1. killzone 中性化/禁用：CN 策略 killzone_hours == ()（或国内时段定义已落）
   2. 换月窗口敏感性已关闭：Phase2_2 记录含关闭结论标记
   3. 数据 manifest 在位：roll_exclusion_manifest_{5m,60m}.json
+  4. 元数据闭合（阻塞级）：label_horizon 已定义 + purge≥label_horizon-1 + embargo 已配置
 """
 import argparse
 import os
