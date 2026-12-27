@@ -16,6 +16,8 @@ import zipfile
 from collections import defaultdict
 from datetime import datetime
 
+from _stage_guard import add_guard_args, stage_receipt_guard
+
 import numpy as np
 
 MASK = {"BTC/USDT:USDT": "AU", "ETH/USDT:USDT": "AG", "SOL/USDT:USDT": "JM",
@@ -45,7 +47,10 @@ def bucket_stats(name: str, buckets: dict) -> None:
 
 
 def main() -> int:
+    # A4 stage 校验头（fail-closed）：绕过 preflight 直跑 → exit 2
+    stage_receipt_guard()
     ap = argparse.ArgumentParser()
+    add_guard_args(ap)
     ap.add_argument("--zip", required=True)
     args = ap.parse_args()
 

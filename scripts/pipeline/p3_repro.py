@@ -23,6 +23,8 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 PY = REPO / ".venv" / "Scripts" / "python.exe"
+
+from _stage_guard import add_guard_args, stage_receipt_guard  # noqa: E402
 # 缺省值 = 原硬编码（A1 前版本逐位一致），显式参数/配置可覆盖
 CFG = REPO / "user_data" / "configs" / "config_binance_repro.json"
 STRATEGY = "ChanSmartMoneyStrategy"
@@ -70,7 +72,10 @@ def compare(zip_path: Path, strategy: str, baseline: dict) -> int:
 
 
 def main() -> int:
+    # A4 stage 校验头（fail-closed）：绕过 preflight 直跑 → exit 2
+    stage_receipt_guard()
     ap = argparse.ArgumentParser()
+    add_guard_args(ap)
     ap.add_argument("--config", default=str(CFG), help="repro 回测配置（缺省=原硬编码值）")
     ap.add_argument("--strategy", default=STRATEGY, help="上游基线策略类名（缺省=原硬编码值）")
     ap.add_argument("--timerange", default=TIMERANGE, help="YYYYMMDD-YYYYMMDD（缺省=原硬编码值）")

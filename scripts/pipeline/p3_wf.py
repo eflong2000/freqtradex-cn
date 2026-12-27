@@ -20,9 +20,7 @@
     --start 20210101 --end 20261225 --fold-months 6
 """
 import argparse
-import hashlib
 import json
-import os
 import subprocess
 import sys
 import zipfile
@@ -34,33 +32,10 @@ import numpy as np
 REPO = Path(__file__).resolve().parents[2]
 PY = REPO / ".venv" / "Scripts" / "python.exe"
 
+from _stage_guard import add_guard_args, stage_receipt_guard  # noqa: E402
+
 WARMUP_DAYS = 90   # 策略预热（缠论分型/中枢形成需要上下文）
 PURGE_DAYS = 14    # purge gap：折窗起点前的隔离带（标签边界泄漏防护）
-
-
-def stage_config_guard() -> None:
-    """A2 stage 校验头（wf 先行 · 龙哥 12-28 裁）：pipeline_run 注入期望 config_sha256 时，
-    重算 PIPELINE_CONFIG_PATH 实际文件字节 SHA 比对，不一致 → exit 2（篡改配置拒绝）。
-
-    环境变量缺失（直接跑本脚本、不经 pipeline_run 的旧用法）→ 放行并提示；
-    A4 全接 receipt 校验后再收紧。"""
-    sha_env = os.environ.get("PIPELINE_CONFIG_SHA256")
-    path_env = os.environ.get("PIPELINE_CONFIG_PATH")
-    if not sha_env or not path_env:
-        print("[guard] PIPELINE_CONFIG_* 未注入（非 pipeline_run 链路），跳过 stage 配置校验")
-        return
-    h = hashlib.sha256()
-    try:
-        with open(path_env, "rb") as f:
-            for chunk in iter(lambda: f.read(65536), b""):
-                h.update(chunk)
-    except OSError as e:
-        print(f"[guard] 配置文件不可读: {e} → exit 2")
-        sys.exit(2)
-    if h.hexdigest() != sha_env:
-        print(f"[guard] 配置被篡改：期望 sha256={sha_env[:16]}… 实际={h.hexdigest()[:16]}… → exit 2")
-        sys.exit(2)
-    print(f"[guard] stage 配置校验通过 sha256={sha_env[:16]}…")
 
 
 def run_fold(strategy: str, datadir: Path, config: Path, fold_start: datetime,
@@ -112,9 +87,10 @@ def run_fold(strategy: str, datadir: Path, config: Path, fold_start: datetime,
 
 
 def main() -> int:
-    # A2 stage 校验头（wf 先行）：pipeline_run 注入 config_sha256 时先校验，篡改配置 exit 2
-    stage_config_guard()
+    # A4 stage 校验头（fail-closed）：pipeline_run 注入三变量校验，绕过 preflight 直跑 → exit 2
+    stage_receipt_guard()
     ap = argparse.ArgumentParser()
+    add_guard_args(ap)
     ap.add_argument("--strategy", required=True)
     ap.add_argument("--datadir", required=True)
     ap.add_argument("--config", required=True)

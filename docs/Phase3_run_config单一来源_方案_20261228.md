@@ -19,12 +19,15 @@
 
 | stage | 参数来源 | 参数 |
 |-------|---------|------|
-| repro | 全硬编码（L18-20, L26） | CFG=config_binance_repro.json / STRATEGY=ChanSmartMoneyStrategy / timerange=20240301-20260920 / BASELINE 三项 |
-| wf | CLI | strategy/datadir/config/start/end/fold-months/purge-days（warmup 硬编码 90） |
-| ablation | CLI | datadir/config/timerange/presets |
-| shadow | CLI | datadir/config/timerange |
+| repro | 全硬编码（L18-20, L26）→ A1 已 argparse 化+配置驱动 | CFG=config_binance_repro.json / STRATEGY=ChanSmartMoneyStrategy / timerange=20240301-20260920 / BASELINE 三项 |
+| wf | CLI → A3 已配置驱动 | strategy/datadir/config/start/end/fold-months/purge-days（warmup 硬编码 90 → A3 已入配置） |
+| ablation | CLI → A3 已配置驱动 | datadir/config/timerange/presets |
+| shadow | CLI → A3 已配置驱动 | datadir/config/timerange |
 | regime | CLI | --zip（上游阶段产物） |
 | pipeline_run | CLI | stage/datadir/pipeline-config/debug/skip-preflight + pass_args 透传 |
+
+> 表为 2026-12-28 首核快照；A1/A3 落地后 repro/wf/ablation/shadow 四阶段均由
+> pipeline_run 从配置对应块注入缺省参数（显式优先），实现与配置模板逐位一致。
 
 已具备：--pipeline-config 加载（rapidjson）+ 第 4 查 metadata 实数 + receipt 三态落盘。
 
@@ -50,7 +53,7 @@
   "shadow": {                                       // 新增：影子阶段块
     "config": "user_data/configs/config_futures_cn.json"
   },
-  "wf": { ... },                                    // 已有，warmup_days 入配置
+  "wf": { ... },                                    // 已有；A3 起 config+warmup_days 入配置
   "metadata": { ... }                               // 已有（第 4 查实数）
 }
 ```
@@ -84,10 +87,10 @@
 
 | 步 | 内容 | 验证 |
 |----|------|------|
-| A1 | p3_repro argparse 化 + 配置 repro 块驱动 | 无配置跑=报缺参数 exit 2；带配置跑=同基线比对 PASS |
-| A2 | receipt 加 config_sha256 + stage 校验头（wf 先行） | 篡改配置后 stage 拒绝 exit 2；一致放行 |
-| A3 | wf/ablation/shadow 配置驱动 + warmup 入配置 | 各 stage 零 CLI 参数纯配置跑通（dry-run 探针） |
-| A4 | 五 stage 全接 receipt 校验 + 模板/文档同步 | 全链路 pipeline_run 一次跑通（repro PASS 后 wf） |
+| A1 | p3_repro argparse 化 + 配置 repro 块驱动 | ✅ 已落地（2026-12-28 首核 402f65c）：无配置跑=报缺参数 exit 2；带配置跑=同基线比对 PASS |
+| A2 | receipt 加 config_sha256 + stage 校验头（wf 先行） | ✅ 已落地（2026-12-28 a41944a）：篡改配置后 stage 拒绝 exit 2；一致放行；旧用法跳过（A4 收紧为 fail-closed） |
+| A3 | wf/ablation/shadow 配置驱动 + warmup 入配置 | ✅ 已落地（2026-12-28 c20b3b3）：各 stage 零 CLI 参数纯配置跑通（dry-run 探针+真跑 exit 0） |
+| A4 | 五 stage 全接 receipt 校验（fail-closed）+ 链式哈希 + 模板/文档同步 | 全链路 pipeline_run 一次跑通（repro PASS 后 wf）；无 receipt 直跑 exit 2；prev_receipt_sha256 链完整 |
 
 ### 4.1 A4 验收项预登记（龙哥 12-28 裁，不等到 A4 跑完才想起）
 

@@ -23,6 +23,8 @@ from scipy.stats import spearmanr
 
 REPO = Path(__file__).resolve().parents[2]
 PY = REPO / ".venv" / "Scripts" / "python.exe"
+
+from _stage_guard import add_guard_args, stage_receipt_guard  # noqa: E402
 # 变体生成目录独立于生产策略目录（码哥 P2-3）
 GEN_DIR = REPO / "user_data" / "_gen_strategies"
 MASK = {"BTC/USDT:USDT": "AU", "ETH/USDT:USDT": "AG", "SOL/USDT:USDT": "JM",
@@ -87,7 +89,10 @@ def buy_hold(datadir: str, timerange: str) -> dict:
 
 
 def main() -> int:
+    # A4 stage 校验头（fail-closed）：绕过 preflight 直跑 → exit 2
+    stage_receipt_guard()
     ap = argparse.ArgumentParser()
+    add_guard_args(ap)
     ap.add_argument("--datadir", required=True)
     ap.add_argument("--config", required=True)
     ap.add_argument("--timerange", required=True)

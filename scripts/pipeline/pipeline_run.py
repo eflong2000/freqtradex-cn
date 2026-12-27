@@ -137,6 +137,13 @@ def sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
+def latest_receipt() -> Path | None:
+    """最新已存在的 preflight receipt（链式哈希的前驱锚点）。"""
+    rs = sorted(PIPELINE_OUT.glob("preflight_receipt_*.json"),
+                key=lambda p: p.stat().st_mtime)
+    return rs[-1] if rs else None
+
+
 def write_receipt(stage: str, status: str, checks: list, note: str = "",
                   cfg_path: Path | None = None) -> Path:
     """落盘 preflight receipt（passed/failed/skipped 三态都有凭据，防「静默跳过」）。
@@ -158,6 +165,12 @@ def write_receipt(stage: str, status: str, checks: list, note: str = "",
     if cfg_path is not None:
         doc["config_path"] = str(cfg_path)
         doc["config_sha256"] = sha256_file(cfg_path)
+    # A4 链式哈希（IETF Stage Receipts 参照，龙哥 12-28 裁预登记第 2 项）：
+    # 每 stage receipt 带前一 receipt 摘要——跨 stage 漂移在第一个分叉点离线定位
+    prev = latest_receipt()
+    if prev is not None:
+        doc["prev_receipt_sha256"] = sha256_file(prev)
+        doc["prev_receipt"] = prev.name
     f.write_text(json.dumps(doc, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
     return f
 
@@ -246,6 +259,9 @@ def run_stage(stage: str, args) -> int:
             print("[info] shadow 参数从 pipeline 配置 shadow 块注入（显式参数优先）")
     if args.datadir and "--datadir" not in extra:
         extra = ["--datadir", args.datadir] + list(extra)
+    # A4：pipeline_run --debug 透传给 stage（stage 校验头的 --no-receipt-check 依赖它）
+    if getattr(args, "debug", False) and "--debug" not in extra:
+        extra = ["--debug"] + list(extra)
     py = REPO / ".venv" / "Scripts" / "python.exe"
     return subprocess.call([str(py), str(script)] + list(extra))
 

@@ -23,6 +23,8 @@ import numpy as np
 
 REPO = Path(__file__).resolve().parents[2]
 PY = REPO / ".venv" / "Scripts" / "python.exe"
+
+from _stage_guard import add_guard_args, stage_receipt_guard  # noqa: E402
 # 变体生成目录独立于生产策略目录（码哥 P2-3：防 list-strategies 把变体当生产策略）
 GEN_DIR = REPO / "user_data" / "_gen_strategies"
 
@@ -96,7 +98,10 @@ def run_backtest(strategy: str, datadir: str, config: str, timerange: str) -> di
 
 
 def main() -> int:
+    # A4 stage 校验头（fail-closed）：绕过 preflight 直跑 → exit 2
+    stage_receipt_guard()
     ap = argparse.ArgumentParser()
+    add_guard_args(ap)
     ap.add_argument("--datadir", required=True)
     ap.add_argument("--config", required=True)
     ap.add_argument("--timerange", required=True)
