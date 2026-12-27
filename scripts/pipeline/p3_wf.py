@@ -62,11 +62,14 @@ def run_fold(strategy: str, datadir: Path, config: Path, fold_start: datetime,
     excluded = len(trades) - len(in_fold)
     profit_abs = sum(t["profit_abs"] for t in in_fold)
     wins = sum(1 for t in in_fold if t["profit_abs"] > 0)
+    gross_win = sum(t["profit_abs"] for t in in_fold if t["profit_abs"] > 0)
+    gross_loss = abs(sum(t["profit_abs"] for t in in_fold if t["profit_abs"] < 0))
     return {
         "trades": len(in_fold),
         "excluded_warmup": excluded,
         "pct": profit_abs / starting * 100,
         "winrate": wins / len(in_fold) * 100 if in_fold else 0.0,
+        "profit_factor": gross_win / gross_loss if gross_loss > 0 else float("inf"),
         "avg_profit_pct": float(np.mean([t["profit_ratio"] for t in in_fold]) * 100) if in_fold else 0.0,
     }
 
@@ -130,6 +133,20 @@ def main() -> int:
                 means.append(pcts[idx].mean())
             lo, hi = np.percentile(means, [2.5, 97.5])
             print(f"    块长{blk:>2}: [{lo:+.2f}, {hi:+.2f}]（含0={'是' if lo <= 0 <= hi else '否'}）")
+
+    # 分段 bootstrap CI（码哥增强：前 8 折 vs 后 4 折，近期衰减的区间估计）
+    if n >= 12:
+        print("  分段 bootstrap CI（前8折 vs 后4折，块长4，B=2000）:")
+        for label, seg in (("前8折", pcts[:8]), ("后4折", pcts[8:])):
+            m = len(seg)
+            seg_means = []
+            for _ in range(2000):
+                n_blk = int(np.ceil(m / 4))
+                idx = np.concatenate([rng.integers(0, m - 3, n_blk)[:, None]
+                                      + np.arange(4)[None, :]]).ravel()[:m]
+                seg_means.append(seg[idx].mean())
+            lo, hi = np.percentile(seg_means, [2.5, 97.5])
+            print(f"    {label} (n={m}): 均值 {seg.mean():+.2f}% CI [{lo:+.2f}, {hi:+.2f}]（含0={'是' if lo <= 0 <= hi else '否'}）")
 
     # manifest 落盘
     mf = REPO / "user_data" / "pipeline_out" / f"wf_{args.strategy}_{args.start}_{args.end}.json"

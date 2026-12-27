@@ -63,11 +63,26 @@ def check_data_manifest(datadir: str | None) -> tuple[bool, str]:
     return True, f"数据目录 {dd.name} manifest 在位且内容有效"
 
 
+def check_metadata_closed() -> tuple[bool, str]:
+    """第 4 查（阻塞级·龙哥 12-27 裁）：元数据闭合检查。
+    label_horizon 已定义 + purge≥label_horizon-1 + 显式 embargo 配置，三者齐才放行。
+    当前缠论线：label_horizon=17.7 天（P95 实测）但 purge=14 天不足 + embargo 缺失 ⇒ 未闭合。
+    新候选进入流水线前必须闭合本检查项（pipeline_config 的 metadata 块提供依据）。"""
+    label_horizon_defined = False   # 缠论线已实测 17.7 天，但 purge/embargo 未闭合
+    purge_sufficient = False        # purge=14 < 16.7
+    embargo_configured = False      # 显式 embargo 机制缺失
+    if not (label_horizon_defined and purge_sufficient and embargo_configured):
+        return False, ("元数据未闭合（label_horizon=17.7 天已定义，但 purge=14<label_horizon-1 "
+                       "且 embargo 未配置）——新候选进入前必须闭合，见 docs/Phase3_首次实跑记录 §2")
+    return True, "元数据闭合（label_horizon+purge 宽度+embargo 齐）"
+
+
 def preflight(datadir: str | None = None) -> int:
-    checks = [check_killzone(), check_zone_sensitivity(), check_data_manifest(datadir)]
+    checks = [check_killzone(), check_zone_sensitivity(), check_data_manifest(datadir),
+              check_metadata_closed()]
     all_ok = True
     for i, (ok, msg) in enumerate(checks, 1):
-        print(f"[preflight {i}/3] {'PASS' if ok else 'FAIL'} - {msg}")
+        print(f"[preflight {i}/4] {'PASS' if ok else 'FAIL'} - {msg}")
         all_ok = all_ok and ok
     if not all_ok:
         print("[preflight] 拒绝执行：适配层残留未关闭，先修口径再固化管道（龙哥 12-27 裁）")
