@@ -3,9 +3,10 @@
 
 输入：小尼 12-26 天勤数据（Harness/quant_research/l2_liquidation_20261226/data/raw/{SYM}_{tf}.csv）
   列：datetime(北京时间, tz-naive), datetime_nano, {KQ.m@XXX.sym}.open/high/low/close, volume, open_oi, close_oi
-输出：freqtrade 数据目录 {dst}/{SYM}_CN_CN-{tf}-futures.feather
+输出：freqtrade 数据目录 {dst}/{SYM}_USDT_USDT-{tf}-futures.feather（**--dst 必须指向 config exchange 对应目录，
+  本仓 config_futures_cn 的 exchange=binanceusdm ⇒ dst=user_data/data/binanceusdm/futures，勿写 binance/futures**）
   列：date(ms, UTC) / open / high / low / close / volume（freqtrade 标准 6 列）
-  附加：{SYM}_CN_CN-{tf}-open_interest.feather（open_oi/close_oi 独立落盘，不混入标准格式）
+  附加：{SYM}_USDT_USDT-{tf}-open_interest.feather（open_oi/close_oi 独立落盘，不混入标准格式）
 
 铁律（口径先写死，不回调）：
   - 时区：天勤 datetime = 北京时间 naive → 减 8h → UTC。夜盘 21:00 北京 = 13:00 UTC 同日；
@@ -29,7 +30,7 @@ import pandas as pd
 # 品种：文件前缀 → 标准简码（与 symbol_info_10.csv 对齐）
 DEFAULT_SYMBOLS = ["AU", "AG", "JM", "SC", "M", "MA", "TA", "RB", "SA", "RU"]
 
-# 国内品种 → OKX 真实永续 pair 伪装映射（引擎 pair 校验强制 pair in markets，无官方绕过口）
+# 国内品种 → Binance USD-M 真实永续 pair 伪装映射（引擎 pair 校验强制 pair in markets，无官方绕过口）
 # 文件名用伪装名（BTC_USDT_USDT 等），内容=对应国内品种数据；真名对照见 docs/pair_mask.md
 CN_MASK_MAP = {
     "AU": "BTC_USDT_USDT",
@@ -48,8 +49,8 @@ CN_MASK_MAP = {
 _FIELD_PAT = re.compile(r"^(?P<cont>KQ\.m@.+?)\.(?P<field>open|high|low|close|volume|open_oi|close_oi)$")
 
 
-def parse_frame(csv_path: Path) -> tuple[str, pd.DataFrame, pd.DataFrame]:
-    """读单个天勤 CSV，返回 (symbol, 标准6列frame, OI frame)。"""
+def parse_frame(csv_path: Path) -> tuple[str, pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    """读单个天勤 CSV，返回 (symbol, 标准6列frame, OI frame, 源OHLCV列)。"""
     df = pd.read_csv(csv_path)
     # 解析品种列（取第一列 KQ.m@ 开头的列名提取 symbol）
     cont_cols = [c for c in df.columns if c.startswith("KQ.m@")]
@@ -65,31 +66,33 @@ def parse_frame(csv_path: Path) -> tuple[str, pd.DataFrame, pd.DataFrame]:
     # 时间：北京时间 naive → UTC（tz-aware，与 freqtrade feather 标准一致）
     dt_utc = (pd.to_datetime(df["datetime"]) - pd.Timedelta(hours=8)).dt.tz_localize("UTC")
 
-    std = pd.DataFrame({
-        "date": dt_utc,
-        "open": df[f"{cont}.open"],
-        "high": df[f"{cont}.high"],
-        "low": df[f"{cont}.low"],
-        "close": df[f"{cont}.close"],
-        "volume": df[f"{cont}.volume"],
+    src_ohlcv = pd.DataFrame({
+        "open": df[f"{cont}.open"].astype("float64"),
+        "high": df[f"{cont}.high"].astype("float64"),
+        "low": df[f"{cont}.low"].astype("float64"),
+        "close": df[f"{cont}.close"].astype("float64"),
+        "volume": df[f"{cont}.volume"].astype("float64"),
     })
+    std = pd.DataFrame({"date": dt_utc, **{c: src_ohlcv[c] for c in ("open", "high", "low", "close", "volume")}})
     oi = pd.DataFrame({
         "date": dt_utc,
         "open_oi": df[f"{cont}.open_oi"],
         "close_oi": df[f"{cont}.close_oi"],
     })
-    return sym, std, oi
+    return sym, std, oi, src_ohlcv
 
 
-def qc_frame(sym: str, tf: str, std: pd.DataFrame, src_rows: int) -> None:
-    """行数一致 + date 升序 + 无 NaN + OHLC 合法（与小尼 30/30 QC 同口径）。"""
-    assert len(std) == src_rows, f"{sym} {tf}: 行数 {len(std)} != 源 {src_rows}"
+def qc_frame(sym: str, tf: str, std: pd.DataFrame, src_ohlcv: pd.DataFrame) -> None:
+    """QC：行数一致 + date 升序 + 无 NaN + OHLC 合法 + **值级全量比对**（与源 CSV 逐位相等，防未来加复权/换月时值错位）。"""
+    assert len(std) == len(src_ohlcv), f"{sym} {tf}: 行数 {len(std)} != 源 {len(src_ohlcv)}"
     assert std["date"].is_monotonic_increasing, f"{sym} {tf}: date 非升序"
     assert not std[["open", "high", "low", "close", "volume"]].isna().any().any(), f"{sym} {tf}: 存在 NaN"
     assert (std["low"] <= std["high"]).all(), f"{sym} {tf}: low>high 非法"
     assert (std["low"] <= std["open"]).all() and (std["open"] <= std["high"]).all(), f"{sym} {tf}: open 出界"
     assert (std["low"] <= std["close"]).all() and (std["close"] <= std["high"]).all(), f"{sym} {tf}: close 出界"
-    print(f"[QC OK] {sym} {tf}: {len(std)} 行 · {std['date'].min()} → {std['date'].max()} (UTC)")
+    for col in ("open", "high", "low", "close", "volume"):
+        assert std[col].equals(src_ohlcv[col]), f"{sym} {tf}: {col} 值级比对不一致"
+    print(f"[QC OK] {sym} {tf}: {len(std)} 行 · 值级逐位一致 · {std['date'].min()} → {std['date'].max()} (UTC)")
 
 
 def main() -> int:
@@ -114,8 +117,8 @@ def main() -> int:
             failed.append((sym, "源文件不存在"))
             continue
         try:
-            sym_parsed, std, oi = parse_frame(src_file)
-            qc_frame(sym, args.tf, std, len(pd.read_csv(src_file)))
+            sym_parsed, std, oi, src_ohlcv = parse_frame(src_file)
+            qc_frame(sym, args.tf, std, src_ohlcv)
             pair = f"{CN_MASK_MAP[sym]}-{tf_file}"
             std.to_feather(dst_dir / f"{pair}-futures.feather")
             oi.to_feather(dst_dir / f"{pair}-open_interest.feather")

@@ -35,12 +35,12 @@ freqtradex-cn/
 
 ## 数据管道（Phase 1 已完成）
 
-天勤 DataDownloader CSV → freqtrade feather：
+天勤 DataDownloader CSV → freqtrade feather（**--dst 必须指向 config exchange 对应的目录 binanceusdm/futures**）：
 
 ```bash
 .venv/Scripts/python.exe scripts/tqsdk_to_freqtrade.py \
   --src "C:/Users/win10/Hermes-Agent/Harness/quant_research/l2_liquidation_20261226/data/raw" \
-  --dst user_data/data/binance/futures --tf 5m
+  --dst user_data/data/binanceusdm/futures --tf 5m
 ```
 
 铁律（口径先写死，不回调）：
