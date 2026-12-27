@@ -1,0 +1,9 @@
+{
+  "stage": "nosuch",
+  "status": "skipped",
+  "timestamp": "2026-12-28T02:08:20",
+  "checks": [],
+  "note": "--skip-preflight --debug（显式调试）",
+  "stage_rc": 1,
+  "stage_done_at": "2026-12-28T02:08:20"
+}

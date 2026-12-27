@@ -1,0 +1,27 @@
+{
+  "strategy": "ChanSmartMoneyStrategyCN",
+  "datadir": "user_data/data/zw24",
+  "folds": 1,
+  "purge_days": 15,
+  "warmup_days": 90,
+  "per_fold": [
+    {
+      "trades": 17,
+      "excluded_warmup": 6,
+      "pct": -5.35076133878,
+      "winrate": 35.294117647058826,
+      "profit_factor": 0.3942922447944102,
+      "avg_profit_pct": -1.0474560316200243,
+      "purge_days_used": 15
+    }
+  ],
+  "summary": {
+    "mean": -5.35076133878,
+    "median": -5.35076133878,
+    "pos_ratio": 0.0,
+    "std": null,
+    "spread": 0.0,
+    "min": -5.35076133878,
+    "max": -5.35076133878
+  }
+}

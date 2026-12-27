@@ -54,17 +54,48 @@ def compare(zip_path: Path, strategy: str, baseline: dict) -> int:
         jf = [n for n in z.namelist() if n.endswith(".json")][0]
         d = json.loads(z.read(jf))
     s = d["strategy"][strategy]
-    trades = len(s["trades"]) if isinstance(s["trades"], list) else s["trades"]
+    trades = s["trades"] if isinstance(s["trades"], list) else s["trades"]
     pct = s["profit_total_abs"] / s["starting_balance"] * 100
     wr = s["winrate"] * 100
 
-    ok_t = trades == baseline["trades"]
+    ok_t = trades == baseline["trades"] if isinstance(trades, int) else len(trades) == baseline["trades"]
     ok_p = abs(pct - baseline["pct"]) < 0.05
     ok_w = abs(wr - baseline["winrate"]) < 0.1
-    print(f"[repro] 实测: {trades} 笔 / {pct:.2f}% / 胜率 {wr:.1f}%")
+    print(f"[repro] 实测: {trades if isinstance(trades, int) else len(trades)} 笔 / {pct:.2f}% / 胜率 {wr:.1f}%")
     print(f"[repro] 基准: {baseline['trades']} 笔 / {baseline['pct']}% / 胜率 {baseline['winrate']}%")
     print(f"[repro] 比对: 笔数 {'PASS' if ok_t else 'FAIL'} / pct {'PASS' if ok_p else 'FAIL'} / 胜率 {'PASS' if ok_w else 'FAIL'}")
-    if ok_t and ok_p and ok_w:
+
+    # B-09 trade-level 校验（码哥 P2）：汇总三项全等 ≠ 明细一致——加明细层自洽校验
+    # ①明细逐笔结构完整 ②Σprofit_abs 与 profit_total_abs 自洽 ③profit_abs 无 NaN
+    ok_trade = True
+    if isinstance(trades, list) and trades:
+        required = ("pair", "open_date", "profit_abs", "profit_ratio", "is_short")
+        miss = [k for t in trades[:5] for k in required if k not in t]
+        if miss:
+            print(f"[repro] trade-level ❌ 明细缺字段: {sorted(set(miss))}（前 5 笔抽查）")
+            ok_trade = False
+        elif len(trades) != baseline["trades"]:
+            print(f"[repro] trade-level ❌ 明细笔数 {len(trades)} ≠ 基准 {baseline['trades']}")
+            ok_trade = False
+        else:
+            import math
+            tot = sum(t["profit_abs"] for t in trades)
+            drift = abs(tot - s["profit_total_abs"])
+            nan_cnt = sum(1 for t in trades if math.isnan(float(t["profit_abs"])))
+            if drift > 1e-6:
+                print(f"[repro] trade-level ❌ Σprofit_abs {tot:.6f} ≠ profit_total_abs "
+                      f"{s['profit_total_abs']:.6f}（差 {drift:.2e} > 1e-6，明细与汇总不自洽）")
+                ok_trade = False
+            if nan_cnt:
+                print(f"[repro] trade-level ❌ profit_abs NaN {nan_cnt} 笔")
+                ok_trade = False
+            if ok_trade:
+                print(f"[repro] trade-level ✅ {len(trades)} 笔明细：字段完整 + "
+                      f"Σprofit_abs 自洽（漂移 {drift:.2e}）+ 零 NaN")
+    else:
+        print("[repro] trade-level ⚠️ 无逐笔明细（trades 非列表），跳过明细校验")
+
+    if ok_t and ok_p and ok_w and ok_trade:
         print("[repro] 基线复现 PASS——流水线第 0 层可信")
         return 0
     print("[repro] 基线复现 FAIL——停止后续阶段，排查环境/数据/策略漂移")

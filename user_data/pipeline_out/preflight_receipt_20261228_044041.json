@@ -1,0 +1,9 @@
+{
+  "stage": "repro",
+  "status": "skipped",
+  "timestamp": "2026-12-28T04:40:41",
+  "checks": [],
+  "note": "--skip-preflight --debug（显式调试）",
+  "stage_rc": 0,
+  "stage_done_at": "2026-12-28T04:40:41"
+}

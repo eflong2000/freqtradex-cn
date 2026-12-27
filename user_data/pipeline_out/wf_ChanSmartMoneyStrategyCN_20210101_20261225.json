@@ -1,0 +1,102 @@
+{
+  "strategy": "ChanSmartMoneyStrategyCN",
+  "datadir": "user_data/data/zw24",
+  "folds": 12,
+  "purge_days": 14,
+  "warmup_days": 90,
+  "per_fold": [
+    {
+      "trades": 20,
+      "excluded_warmup": 4,
+      "pct": 5.1786841946,
+      "winrate": 50.0,
+      "avg_profit_pct": 0.8363303515609161
+    },
+    {
+      "trades": 19,
+      "excluded_warmup": 12,
+      "pct": 5.12504135226,
+      "winrate": 57.89473684210527,
+      "avg_profit_pct": 0.9240066473172026
+    },
+    {
+      "trades": 19,
+      "excluded_warmup": 6,
+      "pct": -0.3948157382099997,
+      "winrate": 36.84210526315789,
+      "avg_profit_pct": -0.08119141279077048
+    },
+    {
+      "trades": 29,
+      "excluded_warmup": 11,
+      "pct": -2.33889867471,
+      "winrate": 37.93103448275862,
+      "avg_profit_pct": -0.2937146017242122
+    },
+    {
+      "trades": 16,
+      "excluded_warmup": 7,
+      "pct": -7.800595052369999,
+      "winrate": 25.0,
+      "avg_profit_pct": -1.7214480739078428
+    },
+    {
+      "trades": 24,
+      "excluded_warmup": 2,
+      "pct": -1.5162593530900002,
+      "winrate": 41.66666666666667,
+      "avg_profit_pct": -0.19093518800818324
+    },
+    {
+      "trades": 21,
+      "excluded_warmup": 6,
+      "pct": 8.538408992909998,
+      "winrate": 57.14285714285714,
+      "avg_profit_pct": 1.3834303099617886
+    },
+    {
+      "trades": 24,
+      "excluded_warmup": 1,
+      "pct": 5.66005803909,
+      "winrate": 58.333333333333336,
+      "avg_profit_pct": 0.7854196539464413
+    },
+    {
+      "trades": 18,
+      "excluded_warmup": 5,
+      "pct": -4.088036015729999,
+      "winrate": 33.33333333333333,
+      "avg_profit_pct": -0.7617347233610428
+    },
+    {
+      "trades": 23,
+      "excluded_warmup": 2,
+      "pct": -1.9624068295500001,
+      "winrate": 39.130434782608695,
+      "avg_profit_pct": -0.29567490028831034
+    },
+    {
+      "trades": 18,
+      "excluded_warmup": 15,
+      "pct": -3.06895985523,
+      "winrate": 27.77777777777778,
+      "avg_profit_pct": -0.5673205065045861
+    },
+    {
+      "trades": 17,
+      "excluded_warmup": 6,
+      "pct": -5.35076133878,
+      "winrate": 35.294117647058826,
+      "avg_profit_pct": -1.0474560316200243
+    }
+  ],
+  "summary": {
+    "mean": -0.16821168990083324,
+    "median": -1.7393330913200002,
+    "pos_ratio": 0.3333333333333333,
+    "std": 5.090747886805612,
+    "spread": 16.33900404528,
+    "min": -7.800595052369999,
+    "max": 8.538408992909998
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "experiment": "enter_short 信号重算逐位比对（signals.pkl 指标+上游同构公式）",
+  "base_zip": "backtest-result-2026-12-27_19-53-11.zip",
+  "ml_gate_zip": "backtest-result-2026-12-27_20-25-44.zip",
+  "n_pairs": 10,
+  "signal_identical": true,
+  "n_short_mismatch_bars": 0,
+  "short_mismatches_head": [],
+  "long_signal_base": 75,
+  "long_signal_mg": 75,
+  "long_base_only_bars": 0,
+  "long_ml_only_bars": 0
+}

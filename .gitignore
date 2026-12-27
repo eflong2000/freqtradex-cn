@@ -13,7 +13,7 @@ user_data/plot/
 user_data/freqaimodels/
 user_data/notebooks/
 user_data/.cache/
-user_data/pipeline_out/
+# pipeline_out manifest/receipt 入 git（B-09：执行凭据+链式哈希漂移定位锚点，小 JSON 无大二进制）
 user_data/strategies/ChanAblation_*.py
 user_data/strategies/ChanShadow_*.py
 user_data/_gen_strategies/

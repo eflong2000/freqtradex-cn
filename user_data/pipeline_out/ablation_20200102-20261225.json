@@ -1,0 +1,96 @@
+{
+  "base": {
+    "trades": 285,
+    "n_long": 144,
+    "n_short": 141,
+    "pct": -3.6878065613800026,
+    "winrate": 37.19298245614035,
+    "profit_factor": 0.9634070757404236,
+    "max_drawdown_pct": 15.473585256563016,
+    "per_pair": {
+      "BNB/USDT:USDT": 4.99,
+      "XRP/USDT:USDT": 4.84,
+      "DOGE/USDT:USDT": 3.93,
+      "LTC/USDT:USDT": 1.52,
+      "ETH/USDT:USDT": 0.74,
+      "AVAX/USDT:USDT": 0.25,
+      "ADA/USDT:USDT": -2.41,
+      "BTC/USDT:USDT": -3.38,
+      "SOL/USDT:USDT": -3.62,
+      "LINK/USDT:USDT": -10.54,
+      "TOTAL": -3.69
+    }
+  },
+  "no_smc": {
+    "trades": 341,
+    "pct": -8.671597559179999,
+    "winrate": 37.5366568914956,
+    "profit_factor": 0.9263336331557882,
+    "max_drawdown_pct": 18.710351573610087,
+    "per_pair": {
+      "XRP/USDT:USDT": 3.44,
+      "DOGE/USDT:USDT": 3.26,
+      "BNB/USDT:USDT": 2.68,
+      "AVAX/USDT:USDT": 1.58,
+      "ETH/USDT:USDT": -0.1,
+      "LTC/USDT:USDT": -1.31,
+      "ADA/USDT:USDT": -1.61,
+      "BTC/USDT:USDT": -2.78,
+      "SOL/USDT:USDT": -3.62,
+      "LINK/USDT:USDT": -10.21,
+      "TOTAL": -8.67
+    },
+    "n_long": 144,
+    "n_short": 197
+  },
+  "btc_gate": {
+    "trades": 239,
+    "pct": 1.633941844070002,
+    "winrate": 37.65690376569037,
+    "profit_factor": 1.0198501474880026,
+    "max_drawdown_pct": 13.356908987334739,
+    "per_pair": {
+      "XRP/USDT:USDT": 4.82,
+      "BNB/USDT:USDT": 4.28,
+      "DOGE/USDT:USDT": 3.67,
+      "ETH/USDT:USDT": 2.59,
+      "LTC/USDT:USDT": 0.74,
+      "AVAX/USDT:USDT": 0.11,
+      "ADA/USDT:USDT": -1.25,
+      "SOL/USDT:USDT": -1.56,
+      "BTC/USDT:USDT": -3.22,
+      "LINK/USDT:USDT": -8.54,
+      "TOTAL": 1.63
+    },
+    "n_long": 129,
+    "n_short": 110
+  },
+  "ml_gate": {
+    "trades": 254,
+    "n_long": 115,
+    "n_short": 139,
+    "pct": -10.469537106720002,
+    "winrate": 37.00787401574803,
+    "profit_factor": 0.8844559123207275,
+    "max_drawdown_pct": 15.16902620864724,
+    "per_pair": {
+      "DOGE/USDT:USDT": 4.79,
+      "XRP/USDT:USDT": 3.22,
+      "BNB/USDT:USDT": 0.73,
+      "AVAX/USDT:USDT": 0.28,
+      "ETH/USDT:USDT": 0.21,
+      "LTC/USDT:USDT": -0.72,
+      "ADA/USDT:USDT": -2.89,
+      "BTC/USDT:USDT": -2.94,
+      "SOL/USDT:USDT": -3.41,
+      "LINK/USDT:USDT": -9.76,
+      "TOTAL": -10.47
+    }
+  },
+  "_rerun_note": "2026-12-27 晚重跑：base/ml_gate 为修复后新值（ml_gate 档 enable_ml_gate=True，旧 141 笔 0 多头为无效档已作废）；no_smc/btc_gate 沿用首跑旧值（策略未变，n_long/n_short 已补）。base 重跑 285/-3.6878 与旧逐位一致，重跑一致性验证通过。ml_gate 空头 139 vs base 141 差 2 笔：成交差异=引擎层跨品种状态传导（订单/权益时序漂移，单品种隔离实验实锤依赖跨品种全局状态，单路径未钉死）；信号层逐位一致（条件①已补，2026-12-28 首核+码哥第2轮复验：10 品种交集 enter_short 差异 bar=0）。旧 ml_gate 无效档 141 笔 0 多头数字不再引用。",
+  "invalidated_ml_gate": {
+    "trades": 141,
+    "n_long": 0,
+    "note": "2026-12-27 旧 ml_gate 无效档（enable_ml_gate 未开致 0 多头，P0-1）已作废，数字不再引用"
+  }
+}

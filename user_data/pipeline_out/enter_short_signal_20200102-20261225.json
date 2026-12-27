@@ -1,0 +1,20 @@
+{
+  "experiment": "enter_short 信号列重算逐位比对（--export signals + 同构公式重算）",
+  "datadir": "user_data/data/zw24",
+  "timerange": "20200102-20261225",
+  "config": "user_data/configs/config_futures_cn.json",
+  "presets": [
+    "base",
+    "ml_gate"
+  ],
+  "smc_score_required": 2,
+  "status": "identical",
+  "n_pairs": 10,
+  "n_mismatch_bars": 0,
+  "n_enter_short_1": {
+    "base": 140,
+    "ml_gate": 138
+  },
+  "口径说明": "n_enter_short_1 为全框口径（各档全部 enter_short=1 行，base=140/ml_gate=138）；status=identical 为交集逐位一致口径（交集内两档同=1 共 137 行，差异 bar=0）。交集外 enter_short=1 的 bar 恰为 4 个差异 bar（base 独有 3 + ml_gate 独有 1，全 chanS_1p，探针实测 2026-12-28），是空头成交 141/139 的快照映射，非门控作用空头。",
+  "mismatches_head": []
+}

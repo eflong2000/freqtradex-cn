@@ -1,0 +1,1424 @@
+{
+  "experiment": "关闭资金约束对照（unlimited_stake_amount=true）",
+  "datadir": "user_data/data/zw24",
+  "timerange": "20200102-20261225",
+  "config": "user_data/configs/config_futures_cn_nofunds.json",
+  "status": "divergent",
+  "base": {
+    "trades": 285,
+    "n_long": 144,
+    "n_short": 141,
+    "pct": -3.6878065613800026
+  },
+  "ml_gate": {
+    "trades": 254,
+    "n_long": 115,
+    "n_short": 139,
+    "pct": -10.469537106720002
+  },
+  "short_identical": false,
+  "short_base_seq": [
+    {
+      "open_date": "2020-03-30 06:00:00",
+      "pair": "XRP/USDT:USDT",
+      "profit_abs": 1864.8615255
+    },
+    {
+      "open_date": "2020-07-08 06:00:00",
+      "pair": "BNB/USDT:USDT",
+      "profit_abs": 190.397195
+    },
+    {
+      "open_date": "2020-08-06 03:00:00",
+      "pair": "AVAX/USDT:USDT",
+      "profit_abs": -37.7354005
+    },
+    {
+      "open_date": "2020-09-01 03:00:00",
+      "pair": "LINK/USDT:USDT",
+      "profit_abs": -888.74626703
+    },
+    {
+      "open_date": "2020-09-03 07:00:00",
+      "pair": "LINK/USDT:USDT",
+      "profit_abs": 0.014994
+    },
+    {
+      "open_date": "2020-09-07 03:00:00",
+      "pair": "SOL/USDT:USDT",
+      "profit_abs": 247.5393795
+    },
+    {
+      "open_date": "2020-09-10 02:00:00",
+      "pair": "XRP/USDT:USDT",
+      "profit_abs": -407.6421619
+    },
+    {
+      "open_date": "2020-10-16 06:00:00",
+      "pair": "LTC/USDT:USDT",
+      "profit_abs": -715.6455755
+    },
+    {
+      "open_date": "2020-10-19 03:00:00",
+      "pair": "LTC/USDT:USDT",
+      "profit_abs": -408.48099072
+    },
+    {
+      "open_date": "2020-10-26 06:00:00",
+      "pair": "LTC/USDT:USDT",
+      "profit_abs": -1120.00161076
+    },
+    {
+      "open_date": "2020-11-19 06:00:00",
+      "pair": "DOGE/USDT:USDT",
+      "profit_abs": 0.014846
+    },
+    {
+      "open_date": "2020-12-07 06:00:00",
+      "pair": "SOL/USDT:USDT",
+      "profit_abs": -1180.688544
+    },
+    {
+      "open_date": "2021-03-08 03:00:00",
+      "pair": "DOGE/USDT:USDT",
+      "profit_abs": 2969.89286005
+    },
+    {
+      "open_date": "2021-04-09 17:00:00",
+      "pair": "BNB/USDT:USDT",
+      "profit_abs": -549.4389705
+    },
+    {
+      "open_date": "2021-04-15 14:00:00",
+      "pair": "ADA/USDT:USDT",
+      "profit_abs": 0.014094
+    },
+    {
+      "open_date": "2021-04-20 16:00:00",
+      "pair": "AVAX/USDT:USDT",
+      "profit_abs": -433.3287
+    },
+    {
+      "open_date": "2021-04-22 02:00:00",
+      "pair": "AVAX/USDT:USDT",
+      "profit_abs": -396.275
+    },
+    {
+      "open_date": "2021-04-26 03:00:00",
+      "pair": "AVAX/USDT:USDT",
+      "profit_abs": -444.3085775
+    },
+    {
+      "open_date": "2021-04-29 15:00:00",
+      "pair": "AVAX/USDT:USDT",
+      "profit_abs": -615.9042475
+    },
+    {
+      "open_date": "2021-05-07 06:00:00",
+      "pair": "XRP/USDT:USDT",
+      "profit_abs": 1191.1310084
+    },
+    {
+      "open_date": "2021-05-07 07:00:00",
+      "pair": "ADA/USDT:USDT",
+      "profit_abs": 0.0153123
+    },
+    {
+      "open_date": "2021-06-09 06:00:00",
+      "pair": "BNB/USDT:USDT",
+      "profit_abs": 3.077886
+    },
+    {
+      "open_date": "2021-06-25 03:00:00",
+      "pair": "BNB/USDT:USDT",
+      "profit_abs": -300.023514
+    },
+    {
+      "open_date": "2021-06-30 03:00:00",
+      "pair": "DOGE/USDT:USDT",
+      "profit_abs": -753.15818594
+    },
+    {
+      "open_date": "2021-07-05 04:00:00",
+      "pair": "ADA/USDT:USDT",
+      "profit_abs": -699.66599975
+    },
+    {
+      "open_date": "2021-07-06 08:00:00",
+      "pair": "ADA/USDT:USDT",
+      "profit_abs": 850.54900025
+    },
+    {
+      "open_date": "2021-07-16 06:00:00",
+      "pair": "LTC/USDT:USDT",
+      "profit_abs": 0.02614617
+    },
+    {
+      "open_date": "2021-07-19 03:00:00",
+      "pair": "XRP/USDT:USDT",
+      "profit_abs": 1079.6192004
+    },
+    {
+      "open_date": "2021-07-22 06:00:00",
+      "pair": "DOGE/USDT:USDT",
+      "profit_abs": 229.413624
+    },
+    {
+      "open_date": "2021-07-29 15:00:00",
+      "pair": "AVAX/USDT:USDT",
+      "profit_abs": 1088.1031525
+    },
+    {
+      "open_date": "2021-08-09 15:00:00",
+      "pair": "LINK/USDT:USDT",
+      "profit_abs": -848.31936
+    },
+    {
+      "open_date": "2021-08-12 04:00:00",
+      "pair": "LINK/USDT:USDT",
+      "profit_abs": -1238.15752243
+    },
+    {
+      "open_date": "2021-08-16 04:00:00",
+      "pair": "LINK/USDT:USDT",
+      "profit_abs": 151.13507942
+    },
+    {
+      "open_date": "2021-10-15 14:00:00",
+      "pair": "ADA/USDT:USDT",
+      "profit_abs": 0.01384
+    },
+    {
+      "open_date": "2021-12-22 03:00:00",
+      "pair": "LTC/USDT:USDT",
+      "profit_abs": -385.59520115
+    },
+    {
+      "open_date": "2022-01-12 03:00:00",
+      "pair": "ETH/USDT:USDT",
+      "profit_abs": -391.4839284
+    },
+    {
+      "open_date": "2022-01-26 06:00:00",
+      "pair": "LINK/USDT:USDT",
+      "profit_abs": -679.03102553
+    },
+    {
+      "open_date": "2022-01-27 02:00:00",
+      "pair": "LINK/USDT:USDT",
+      "profit_abs": -1068.12821359
+    },
+    {
+      "open_date": "2022-01-28 02:00:00",
+      "pair": "LINK/USDT:USDT",
+      "profit_abs": -1356.78006975
+    },
+    {
+      "open_date": "2022-02-07 04:00:00",
+      "pair": "LINK/USDT:USDT",
+      "profit_abs": -756.9574575
+    },
+    {
+      "open_date": "2022-02-10 14:00:00",
+      "pair": "LINK/USDT:USDT",
+      "profit_abs": 2244.49485179
+    },
+    {
+      "open_date": "2022-02-22 08:00:00",
+      "pair": "BTC/USDT:USDT",
+      "profit_abs": -135.24243731
+    },
+    {
+      "open_date": "2022-03-07 04:00:00",
+      "pair": "ETH/USDT:USDT",
+      "profit_abs": -1026.01573152
+    },
+    {
+      "open_date": "2022-03-18 06:00:00",
+      "pair": "LINK/USDT:USDT",
+      "profit_abs": -507.7769775
+    },
+    {
+      "open_date": "2022-03-18 15:00:00",
+      "pair": "LINK/USDT:USDT",
+      "profit_abs": 0.0268629
+    },
+    {
+      "open_date": "2022-03-24 03:00:00",
+      "pair": "LINK/USDT:USDT",
+      "profit_abs": -1485.10577227
+    },
+    {
+      "open_date": "2022-04-18 03:00:00",
+      "pair": "BTC/USDT:USDT",
+      "profit_abs": -61.72754425
+    },
+    {
+      "open_date": "2022-04-18 03:00:00",
+      "pair": "ETH/USDT:USDT",
+      "profit_abs": 1867.41434977
+    },
+    {
+      "open_date": "2022-05-06 18:00:00",
+      "pair": "ETH/USDT:USDT",
+      "profit_abs": 180.703756
+    },
+    {
+      "open_date": "2022-05-17 04:00:00",
+      "pair": "BTC/USDT:USDT",
+      "profit_abs": 308.02395816
+    },
+    {
+      "open_date": "2022-05-30 04:00:00",
+      "pair": "BNB/USDT:USDT",
+      "profit_abs": -521.986256
+    },
+    {
+      "open_date": "2022-05-31 15:00:00",
+      "pair": "BNB/USDT:USDT",
+      "profit_abs": 2.050048
+    },
+    {
+      "open_date": "2022-06-14 16:00:00",
+      "pair": "BNB/USDT:USDT",
+      "profit_abs": 2682.460262
+    },
+    {
+      "open_date": "2022-07-18 03:00:00",
+      "pair": "LINK/USDT:USDT",
+      "profit_abs": -900.30103905
+    },
+    {
+      "open_date": "2022-08-23 06:00:00",
+      "pair": "BNB/USDT:USDT",
+      "profit_abs": -421.8179755
+    },
+    {
+      "open_date": "2022-08-24 06:00:00",
+      "pair": "BNB/USDT:USDT",
+      "profit_abs": -576.88271
+    },
+    {
+      "open_date": "2022-08-24 16:00:00",
+      "pair": "BNB/USDT:USDT",
+      "profit_abs": -528.979024
+    },
+    {
+      "open_date": "2022-08-26 15:00:00",
+      "pair": "SOL/USDT:USDT",
+      "profit_abs": 1818.2737545
+    },
+    {
+      "open_date": "2022-09-20 15:00:00",
+      "pair": "BNB/USDT:USDT",
+      "profit_abs": -843.3271805
+    },
+    {
+      "open_date": "2022-09-22 06:00:00",
+      "pair": "SOL/USDT:USDT",
+      "profit_abs": -687.33317
+    },
+    {
+      "open_date": "2022-09-22 15:00:00",
+      "pair": "BNB/USDT:USDT",
+      "profit_abs": 1487.444844
+    },
+    {
+      "open_date": "2022-09-23 03:00:00",
+      "pair": "SOL/USDT:USDT",
+      "profit_abs": -1093.8509925
+    },
+    {
+      "open_date": "2022-09-29 06:00:00",
+      "pair": "XRP/USDT:USDT",
+      "profit_abs": 182.2587552
+    },
+    {
+      "open_date": "2022-10-20 17:00:00",
+      "pair": "BTC/USDT:USDT",
+      "profit_abs": -311.68690632
+    },
+    {
+      "open_date": "2022-11-02 07:00:00",
+      "pair": "DOGE/USDT:USDT",
+      "profit_abs": -630.19373994
+    },
+    {
+      "open_date": "2022-11-04 07:00:00",
+      "pair": "DOGE/USDT:USDT",
+      "profit_abs": 0.01448155
+    },
+    {
+      "open_date": "2022-11-08 02:00:00",
+      "pair": "XRP/USDT:USDT",
+      "profit_abs": -625.64914965
+    },
+    {
+      "open_date": "2022-11-10 08:00:00",
+      "pair": "XRP/USDT:USDT",
+      "profit_abs": 1026.3714465
+    },
+    {
+      "open_date": "2022-12-13 07:00:00",
+      "pair": "BNB/USDT:USDT",
+      "profit_abs": -661.682196
+    },
+    {
+      "open_date": "2022-12-15 15:00:00",
+      "pair": "BNB/USDT:USDT",
+      "profit_abs": 3.598871
+    },
+    {
+      "open_date": "2022-12-27 04:00:00",
+      "pair": "BNB/USDT:USDT",
+      "profit_abs": -104.1201
+    },
+    {
+      "open_date": "2023-01-18 02:00:00",
+      "pair": "LINK/USDT:USDT",
+      "profit_abs": -837.53469839
+    },
+    {
+      "open_date": "2023-01-19 15:00:00",
+      "pair": "LINK/USDT:USDT",
+      "profit_abs": -475.310474
+    },
+    {
+      "open_date": "2023-01-30 03:00:00",
+      "pair": "LINK/USDT:USDT",
+      "profit_abs": 286.2336977
+    },
+    {
+      "open_date": "2023-03-24 06:00:00",
+      "pair": "ADA/USDT:USDT",
+      "profit_abs": -325.938
+    },
+    {
+      "open_date": "2023-03-27 02:00:00",
+      "pair": "ADA/USDT:USDT",
+      "profit_abs": -654.2583998
+    },
+    {
+      "open_date": "2023-03-30 03:00:00",
+      "pair": "ADA/USDT:USDT",
+      "profit_abs": -1161.512
+    },
+    {
+      "open_date": "2023-03-31 04:00:00",
+      "pair": "LTC/USDT:USDT",
+      "profit_abs": 348.87281543
+    },
+    {
+      "open_date": "2023-04-14 04:00:00",
+      "pair": "AVAX/USDT:USDT",
+      "profit_abs": -479.7120405
+    },
+    {
+      "open_date": "2023-05-30 02:00:00",
+      "pair": "BNB/USDT:USDT",
+      "profit_abs": 1141.837287
+    },
+    {
+      "open_date": "2023-07-07 06:00:00",
+      "pair": "DOGE/USDT:USDT",
+      "profit_abs": -293.685652
+    },
+    {
+      "open_date": "2023-08-22 15:00:00",
+      "pair": "LTC/USDT:USDT",
+      "profit_abs": -406.86070751
+    },
+    {
+      "open_date": "2023-08-23 14:00:00",
+      "pair": "LTC/USDT:USDT",
+      "profit_abs": -567.35995575
+    },
+    {
+      "open_date": "2023-09-13 07:00:00",
+      "pair": "BTC/USDT:USDT",
+      "profit_abs": -339.35270043
+    },
+    {
+      "open_date": "2023-09-15 03:00:00",
+      "pair": "ADA/USDT:USDT",
+      "profit_abs": 753.005152
+    },
+    {
+      "open_date": "2023-10-10 03:00:00",
+      "pair": "ETH/USDT:USDT",
+      "profit_abs": -826.14765
+    },
+    {
+      "open_date": "2023-11-20 15:00:00",
+      "pair": "LINK/USDT:USDT",
+      "profit_abs": -1408.58271229
+    },
+    {
+      "open_date": "2023-11-29 04:00:00",
+      "pair": "BTC/USDT:USDT",
+      "profit_abs": -644.73538569
+    },
+    {
+      "open_date": "2024-02-06 07:00:00",
+      "pair": "LTC/USDT:USDT",
+      "profit_abs": 284.60189
+    },
+    {
+      "open_date": "2024-03-07 04:00:00",
+      "pair": "AVAX/USDT:USDT",
+      "profit_abs": 82.416
+    },
+    {
+      "open_date": "2024-04-26 15:00:00",
+      "pair": "BTC/USDT:USDT",
+      "profit_abs": 296.62232649
+    },
+    {
+      "open_date": "2024-04-29 06:00:00",
+      "pair": "LTC/USDT:USDT",
+      "profit_abs": -397.53227272
+    },
+    {
+      "open_date": "2024-05-22 14:00:00",
+      "pair": "AVAX/USDT:USDT",
+      "profit_abs": 1402.128
+    },
+    {
+      "open_date": "2024-07-05 17:00:00",
+      "pair": "BNB/USDT:USDT",
+      "profit_abs": 482.780201
+    },
+    {
+      "open_date": "2024-07-11 07:00:00",
+      "pair": "AVAX/USDT:USDT",
+      "profit_abs": -414.473084
+    },
+    {
+      "open_date": "2024-07-15 04:00:00",
+      "pair": "AVAX/USDT:USDT",
+      "profit_abs": 2292.64
+    },
+    {
+      "open_date": "2024-07-24 19:00:00",
+      "pair": "BNB/USDT:USDT",
+      "profit_abs": 219.0952605
+    },
+    {
+      "open_date": "2024-07-26 06:00:00",
+      "pair": "BTC/USDT:USDT",
+      "profit_abs": -312.14457937
+    },
+    {
+      "open_date": "2024-07-26 16:00:00",
+      "pair": "ETH/USDT:USDT",
+      "profit_abs": -411.5026575
+    },
+    {
+      "open_date": "2024-11-08 16:00:00",
+      "pair": "BTC/USDT:USDT",
+      "profit_abs": 490.57049398
+    },
+    {
+      "open_date": "2024-11-19 03:00:00",
+      "pair": "ADA/USDT:USDT",
+      "profit_abs": -443.4384717
+    },
+    {
+      "open_date": "2024-12-12 14:00:00",
+      "pair": "BTC/USDT:USDT",
+      "profit_abs": 608.46729632
+    },
+    {
+      "open_date": "2024-12-23 06:00:00",
+      "pair": "ETH/USDT:USDT",
+      "profit_abs": -262.07113191
+    },
+    {
+      "open_date": "2025-01-06 17:00:00",
+      "pair": "BNB/USDT:USDT",
+      "profit_abs": -458.48922
+    },
+    {
+      "open_date": "2025-01-08 04:00:00",
+      "pair": "BNB/USDT:USDT",
+      "profit_abs": -598.903228
+    },
+    {
+      "open_date": "2025-01-24 06:00:00",
+      "pair": "BTC/USDT:USDT",
+      "profit_abs": -934.50873139
+    },
+    {
+      "open_date": "2025-02-07 17:00:00",
+      "pair": "BTC/USDT:USDT",
+      "profit_abs": -449.03155888
+    },
+    {
+      "open_date": "2025-02-10 15:00:00",
+      "pair": "BTC/USDT:USDT",
+      "profit_abs": -323.19914736
+    },
+    {
+      "open_date": "2025-02-11 04:00:00",
+      "pair": "BTC/USDT:USDT",
+      "profit_abs": -1.56178124
+    },
+    {
+      "open_date": "2025-05-16 03:00:00",
+      "pair": "BTC/USDT:USDT",
+      "profit_abs": -637.55048998
+    },
+    {
+      "open_date": "2025-09-16 03:00:00",
+      "pair": "ETH/USDT:USDT",
+      "profit_abs": 68.0801487
+    },
+    {
+      "open_date": "2025-09-26 17:00:00",
+      "pair": "BTC/USDT:USDT",
+      "profit_abs": -399.2545242
+    },
+    {
+      "open_date": "2025-09-30 07:00:00",
+      "pair": "BTC/USDT:USDT",
+      "profit_abs": -1251.32436671
+    },
+    {
+      "open_date": "2025-10-21 03:00:00",
+      "pair": "BTC/USDT:USDT",
+      "profit_abs": 1314.34238898
+    },
+    {
+      "open_date": "2025-11-10 07:00:00",
+      "pair": "LTC/USDT:USDT",
+      "profit_abs": -330.09667667
+    },
+    {
+      "open_date": "2025-12-22 07:00:00",
+      "pair": "ETH/USDT:USDT",
+      "profit_abs": -846.246425
+    },
+    {
+      "open_date": "2025-12-24 04:00:00",
+      "pair": "ETH/USDT:USDT",
+      "profit_abs": 0.03052342
+    },
+    {
+      "open_date": "2026-01-05 06:00:00",
+      "pair": "LTC/USDT:USDT",
+      "profit_abs": -567.36887289
+    },
+    {
+      "open_date": "2026-01-06 07:00:00",
+      "pair": "LTC/USDT:USDT",
+      "profit_abs": -186.13698075
+    },
+    {
+      "open_date": "2026-01-07 02:00:00",
+      "pair": "LTC/USDT:USDT",
+      "profit_abs": -553.1941116
+    },
+    {
+      "open_date": "2026-01-14 15:00:00",
+      "pair": "BTC/USDT:USDT",
+      "profit_abs": -376.16320842
+    },
+    {
+      "open_date": "2026-01-30 02:00:00",
+      "pair": "LTC/USDT:USDT",
+      "profit_abs": 755.000701
+    },
+    {
+      "open_date": "2026-03-09 06:50:00",
+      "pair": "LTC/USDT:USDT",
+      "profit_abs": -864.36683125
+    },
+    {
+      "open_date": "2026-06-11 07:00:00",
+      "pair": "LINK/USDT:USDT",
+      "profit_abs": -426.74537745
+    },
+    {
+      "open_date": "2026-06-12 06:00:00",
+      "pair": "ETH/USDT:USDT",
+      "profit_abs": -1754.81926
+    },
+    {
+      "open_date": "2026-06-15 04:00:00",
+      "pair": "ETH/USDT:USDT",
+      "profit_abs": 4056.88809722
+    },
+    {
+      "open_date": "2026-06-22 02:00:00",
+      "pair": "ADA/USDT:USDT",
+      "profit_abs": 371.09
+    },
+    {
+      "open_date": "2026-07-03 04:00:00",
+      "pair": "BNB/USDT:USDT",
+      "profit_abs": -335.700995
+    },
+    {
+      "open_date": "2026-07-17 18:00:00",
+      "pair": "ETH/USDT:USDT",
+      "profit_abs": -490.0203
+    },
+    {
+      "open_date": "2026-08-04 07:00:00",
+      "pair": "SOL/USDT:USDT",
+      "profit_abs": -483.9901385
+    },
+    {
+      "open_date": "2026-08-10 07:00:00",
+      "pair": "DOGE/USDT:USDT",
+      "profit_abs": -516.4852
+    },
+    {
+      "open_date": "2026-08-28 06:00:00",
+      "pair": "LTC/USDT:USDT",
+      "profit_abs": -486.71626986
+    },
+    {
+      "open_date": "2026-09-02 16:00:00",
+      "pair": "BTC/USDT:USDT",
+      "profit_abs": -427.54662016
+    },
+    {
+      "open_date": "2026-09-03 07:00:00",
+      "pair": "BTC/USDT:USDT",
+      "profit_abs": -519.18091938
+    },
+    {
+      "open_date": "2026-09-03 18:00:00",
+      "pair": "BTC/USDT:USDT",
+      "profit_abs": 1393.2834556
+    },
+    {
+      "open_date": "2026-09-04 07:00:00",
+      "pair": "LINK/USDT:USDT",
+      "profit_abs": 0.01499596
+    },
+    {
+      "open_date": "2026-09-08 14:00:00",
+      "pair": "BNB/USDT:USDT",
+      "profit_abs": -812.090664
+    },
+    {
+      "open_date": "2026-09-09 18:00:00",
+      "pair": "BNB/USDT:USDT",
+      "profit_abs": -1495.750545
+    },
+    {
+      "open_date": "2026-11-11 15:00:00",
+      "pair": "ADA/USDT:USDT",
+      "profit_abs": -684.26649975
+    },
+    {
+      "open_date": "2026-11-13 03:00:00",
+      "pair": "ADA/USDT:USDT",
+      "profit_abs": 1048.136
+    },
+    {
+      "open_date": "2026-12-09 17:00:00",
+      "pair": "BTC/USDT:USDT",
+      "profit_abs": 388.77344195
+    }
+  ],
+  "short_ml_gate_seq": [
+    {
+      "open_date": "2020-03-30 06:00:00",
+      "pair": "XRP/USDT:USDT",
+      "profit_abs": 1864.8615255
+    },
+    {
+      "open_date": "2020-07-08 06:00:00",
+      "pair": "BNB/USDT:USDT",
+      "profit_abs": 190.397195
+    },
+    {
+      "open_date": "2020-08-06 03:00:00",
+      "pair": "AVAX/USDT:USDT",
+      "profit_abs": -37.7354005
+    },
+    {
+      "open_date": "2020-09-01 03:00:00",
+      "pair": "LINK/USDT:USDT",
+      "profit_abs": -888.74626703
+    },
+    {
+      "open_date": "2020-09-03 07:00:00",
+      "pair": "LINK/USDT:USDT",
+      "profit_abs": 0.014994
+    },
+    {
+      "open_date": "2020-09-07 03:00:00",
+      "pair": "SOL/USDT:USDT",
+      "profit_abs": 247.5393795
+    },
+    {
+      "open_date": "2020-09-10 02:00:00",
+      "pair": "XRP/USDT:USDT",
+      "profit_abs": -407.6421619
+    },
+    {
+      "open_date": "2020-10-16 06:00:00",
+      "pair": "LTC/USDT:USDT",
+      "profit_abs": -715.6455755
+    },
+    {
+      "open_date": "2020-10-19 03:00:00",
+      "pair": "LTC/USDT:USDT",
+      "profit_abs": -408.48099072
+    },
+    {
+      "open_date": "2020-10-26 06:00:00",
+      "pair": "LTC/USDT:USDT",
+      "profit_abs": -1120.00161076
+    },
+    {
+      "open_date": "2020-11-19 06:00:00",
+      "pair": "DOGE/USDT:USDT",
+      "profit_abs": 0.014846
+    },
+    {
+      "open_date": "2020-12-07 06:00:00",
+      "pair": "SOL/USDT:USDT",
+      "profit_abs": -1180.688544
+    },
+    {
+      "open_date": "2021-03-08 03:00:00",
+      "pair": "DOGE/USDT:USDT",
+      "profit_abs": 2969.89286005
+    },
+    {
+      "open_date": "2021-04-09 17:00:00",
+      "pair": "BNB/USDT:USDT",
+      "profit_abs": -549.4389705
+    },
+    {
+      "open_date": "2021-04-15 14:00:00",
+      "pair": "ADA/USDT:USDT",
+      "profit_abs": 0.014094
+    },
+    {
+      "open_date": "2021-04-20 16:00:00",
+      "pair": "AVAX/USDT:USDT",
+      "profit_abs": -433.3287
+    },
+    {
+      "open_date": "2021-04-22 02:00:00",
+      "pair": "AVAX/USDT:USDT",
+      "profit_abs": -396.275
+    },
+    {
+      "open_date": "2021-04-26 03:00:00",
+      "pair": "AVAX/USDT:USDT",
+      "profit_abs": -444.3085775
+    },
+    {
+      "open_date": "2021-04-29 15:00:00",
+      "pair": "AVAX/USDT:USDT",
+      "profit_abs": -615.9042475
+    },
+    {
+      "open_date": "2021-05-07 06:00:00",
+      "pair": "XRP/USDT:USDT",
+      "profit_abs": 1191.1310084
+    },
+    {
+      "open_date": "2021-05-07 07:00:00",
+      "pair": "ADA/USDT:USDT",
+      "profit_abs": 0.0153123
+    },
+    {
+      "open_date": "2021-06-09 06:00:00",
+      "pair": "BNB/USDT:USDT",
+      "profit_abs": 3.077886
+    },
+    {
+      "open_date": "2021-06-25 03:00:00",
+      "pair": "BNB/USDT:USDT",
+      "profit_abs": -300.023514
+    },
+    {
+      "open_date": "2021-06-30 03:00:00",
+      "pair": "DOGE/USDT:USDT",
+      "profit_abs": -753.15818594
+    },
+    {
+      "open_date": "2021-07-05 04:00:00",
+      "pair": "ADA/USDT:USDT",
+      "profit_abs": -699.66599975
+    },
+    {
+      "open_date": "2021-07-06 08:00:00",
+      "pair": "ADA/USDT:USDT",
+      "profit_abs": 850.54900025
+    },
+    {
+      "open_date": "2021-07-16 06:00:00",
+      "pair": "LTC/USDT:USDT",
+      "profit_abs": 0.02614617
+    },
+    {
+      "open_date": "2021-07-19 03:00:00",
+      "pair": "XRP/USDT:USDT",
+      "profit_abs": 1079.6192004
+    },
+    {
+      "open_date": "2021-07-22 06:00:00",
+      "pair": "DOGE/USDT:USDT",
+      "profit_abs": 229.413624
+    },
+    {
+      "open_date": "2021-07-29 15:00:00",
+      "pair": "AVAX/USDT:USDT",
+      "profit_abs": 1088.1031525
+    },
+    {
+      "open_date": "2021-08-09 15:00:00",
+      "pair": "LINK/USDT:USDT",
+      "profit_abs": -848.31936
+    },
+    {
+      "open_date": "2021-08-12 04:00:00",
+      "pair": "LINK/USDT:USDT",
+      "profit_abs": -1238.15752243
+    },
+    {
+      "open_date": "2021-08-16 04:00:00",
+      "pair": "LINK/USDT:USDT",
+      "profit_abs": 151.13507942
+    },
+    {
+      "open_date": "2021-10-15 14:00:00",
+      "pair": "ADA/USDT:USDT",
+      "profit_abs": 0.01384
+    },
+    {
+      "open_date": "2021-12-22 03:00:00",
+      "pair": "LTC/USDT:USDT",
+      "profit_abs": -385.59520115
+    },
+    {
+      "open_date": "2022-01-12 03:00:00",
+      "pair": "ETH/USDT:USDT",
+      "profit_abs": -391.4839284
+    },
+    {
+      "open_date": "2022-01-26 06:00:00",
+      "pair": "LINK/USDT:USDT",
+      "profit_abs": -679.03102553
+    },
+    {
+      "open_date": "2022-01-27 02:00:00",
+      "pair": "LINK/USDT:USDT",
+      "profit_abs": -1068.12821359
+    },
+    {
+      "open_date": "2022-01-28 02:00:00",
+      "pair": "LINK/USDT:USDT",
+      "profit_abs": -1356.78006975
+    },
+    {
+      "open_date": "2022-02-07 04:00:00",
+      "pair": "LINK/USDT:USDT",
+      "profit_abs": -756.9574575
+    },
+    {
+      "open_date": "2022-02-10 14:00:00",
+      "pair": "LINK/USDT:USDT",
+      "profit_abs": 2244.49485179
+    },
+    {
+      "open_date": "2022-02-22 08:00:00",
+      "pair": "BTC/USDT:USDT",
+      "profit_abs": -135.24243731
+    },
+    {
+      "open_date": "2022-03-07 04:00:00",
+      "pair": "ETH/USDT:USDT",
+      "profit_abs": -1026.01573152
+    },
+    {
+      "open_date": "2022-03-18 06:00:00",
+      "pair": "LINK/USDT:USDT",
+      "profit_abs": -507.7769775
+    },
+    {
+      "open_date": "2022-03-18 15:00:00",
+      "pair": "LINK/USDT:USDT",
+      "profit_abs": 0.0268629
+    },
+    {
+      "open_date": "2022-03-24 03:00:00",
+      "pair": "LINK/USDT:USDT",
+      "profit_abs": -1485.10577227
+    },
+    {
+      "open_date": "2022-04-18 03:00:00",
+      "pair": "BTC/USDT:USDT",
+      "profit_abs": -61.72754425
+    },
+    {
+      "open_date": "2022-04-18 03:00:00",
+      "pair": "ETH/USDT:USDT",
+      "profit_abs": 1867.41434977
+    },
+    {
+      "open_date": "2022-05-06 18:00:00",
+      "pair": "ETH/USDT:USDT",
+      "profit_abs": 180.703756
+    },
+    {
+      "open_date": "2022-05-17 04:00:00",
+      "pair": "BTC/USDT:USDT",
+      "profit_abs": 308.02395816
+    },
+    {
+      "open_date": "2022-05-30 04:00:00",
+      "pair": "BNB/USDT:USDT",
+      "profit_abs": -521.986256
+    },
+    {
+      "open_date": "2022-05-31 15:00:00",
+      "pair": "BNB/USDT:USDT",
+      "profit_abs": 2.050048
+    },
+    {
+      "open_date": "2022-06-14 16:00:00",
+      "pair": "BNB/USDT:USDT",
+      "profit_abs": 2682.460262
+    },
+    {
+      "open_date": "2022-07-18 03:00:00",
+      "pair": "LINK/USDT:USDT",
+      "profit_abs": -900.30103905
+    },
+    {
+      "open_date": "2022-08-23 06:00:00",
+      "pair": "BNB/USDT:USDT",
+      "profit_abs": -421.8179755
+    },
+    {
+      "open_date": "2022-08-24 06:00:00",
+      "pair": "BNB/USDT:USDT",
+      "profit_abs": -576.88271
+    },
+    {
+      "open_date": "2022-08-24 16:00:00",
+      "pair": "BNB/USDT:USDT",
+      "profit_abs": -528.979024
+    },
+    {
+      "open_date": "2022-08-26 15:00:00",
+      "pair": "SOL/USDT:USDT",
+      "profit_abs": 1818.2737545
+    },
+    {
+      "open_date": "2022-09-20 15:00:00",
+      "pair": "BNB/USDT:USDT",
+      "profit_abs": -843.3271805
+    },
+    {
+      "open_date": "2022-09-22 06:00:00",
+      "pair": "SOL/USDT:USDT",
+      "profit_abs": -687.33317
+    },
+    {
+      "open_date": "2022-09-22 15:00:00",
+      "pair": "BNB/USDT:USDT",
+      "profit_abs": 1487.444844
+    },
+    {
+      "open_date": "2022-09-23 03:00:00",
+      "pair": "SOL/USDT:USDT",
+      "profit_abs": -1093.8509925
+    },
+    {
+      "open_date": "2022-09-29 06:00:00",
+      "pair": "XRP/USDT:USDT",
+      "profit_abs": 182.2587552
+    },
+    {
+      "open_date": "2022-10-20 17:00:00",
+      "pair": "BTC/USDT:USDT",
+      "profit_abs": -311.68690632
+    },
+    {
+      "open_date": "2022-11-02 07:00:00",
+      "pair": "DOGE/USDT:USDT",
+      "profit_abs": -630.19373994
+    },
+    {
+      "open_date": "2022-11-04 07:00:00",
+      "pair": "DOGE/USDT:USDT",
+      "profit_abs": 0.01448155
+    },
+    {
+      "open_date": "2022-11-08 02:00:00",
+      "pair": "XRP/USDT:USDT",
+      "profit_abs": -625.64914965
+    },
+    {
+      "open_date": "2022-11-10 08:00:00",
+      "pair": "XRP/USDT:USDT",
+      "profit_abs": 1026.3714465
+    },
+    {
+      "open_date": "2022-12-13 07:00:00",
+      "pair": "BNB/USDT:USDT",
+      "profit_abs": -661.682196
+    },
+    {
+      "open_date": "2022-12-15 15:00:00",
+      "pair": "BNB/USDT:USDT",
+      "profit_abs": 3.598871
+    },
+    {
+      "open_date": "2022-12-27 04:00:00",
+      "pair": "BNB/USDT:USDT",
+      "profit_abs": -104.1201
+    },
+    {
+      "open_date": "2023-01-18 02:00:00",
+      "pair": "LINK/USDT:USDT",
+      "profit_abs": -837.53469839
+    },
+    {
+      "open_date": "2023-01-19 15:00:00",
+      "pair": "LINK/USDT:USDT",
+      "profit_abs": -475.310474
+    },
+    {
+      "open_date": "2023-01-30 03:00:00",
+      "pair": "LINK/USDT:USDT",
+      "profit_abs": 286.2336977
+    },
+    {
+      "open_date": "2023-03-24 06:00:00",
+      "pair": "ADA/USDT:USDT",
+      "profit_abs": -325.938
+    },
+    {
+      "open_date": "2023-03-27 02:00:00",
+      "pair": "ADA/USDT:USDT",
+      "profit_abs": -654.2583998
+    },
+    {
+      "open_date": "2023-03-30 03:00:00",
+      "pair": "ADA/USDT:USDT",
+      "profit_abs": -1161.512
+    },
+    {
+      "open_date": "2023-03-31 04:00:00",
+      "pair": "LTC/USDT:USDT",
+      "profit_abs": 348.87281543
+    },
+    {
+      "open_date": "2023-04-14 04:00:00",
+      "pair": "AVAX/USDT:USDT",
+      "profit_abs": -479.7120405
+    },
+    {
+      "open_date": "2023-05-30 02:00:00",
+      "pair": "BNB/USDT:USDT",
+      "profit_abs": 1141.837287
+    },
+    {
+      "open_date": "2023-07-07 06:00:00",
+      "pair": "DOGE/USDT:USDT",
+      "profit_abs": -293.685652
+    },
+    {
+      "open_date": "2023-08-22 15:00:00",
+      "pair": "LTC/USDT:USDT",
+      "profit_abs": -406.86070751
+    },
+    {
+      "open_date": "2023-08-23 14:00:00",
+      "pair": "LTC/USDT:USDT",
+      "profit_abs": -567.35995575
+    },
+    {
+      "open_date": "2023-09-13 07:00:00",
+      "pair": "BTC/USDT:USDT",
+      "profit_abs": -339.35270043
+    },
+    {
+      "open_date": "2023-09-15 03:00:00",
+      "pair": "ADA/USDT:USDT",
+      "profit_abs": 753.005152
+    },
+    {
+      "open_date": "2023-10-10 03:00:00",
+      "pair": "ETH/USDT:USDT",
+      "profit_abs": -826.14765
+    },
+    {
+      "open_date": "2023-11-20 15:00:00",
+      "pair": "LINK/USDT:USDT",
+      "profit_abs": -1408.58271229
+    },
+    {
+      "open_date": "2023-11-29 04:00:00",
+      "pair": "BTC/USDT:USDT",
+      "profit_abs": -644.73538569
+    },
+    {
+      "open_date": "2024-02-06 07:00:00",
+      "pair": "LTC/USDT:USDT",
+      "profit_abs": 284.60189
+    },
+    {
+      "open_date": "2024-03-07 04:00:00",
+      "pair": "AVAX/USDT:USDT",
+      "profit_abs": 82.416
+    },
+    {
+      "open_date": "2024-04-26 15:00:00",
+      "pair": "BTC/USDT:USDT",
+      "profit_abs": 296.62232649
+    },
+    {
+      "open_date": "2024-04-29 06:00:00",
+      "pair": "LTC/USDT:USDT",
+      "profit_abs": -397.53227272
+    },
+    {
+      "open_date": "2024-05-22 14:00:00",
+      "pair": "AVAX/USDT:USDT",
+      "profit_abs": 1402.128
+    },
+    {
+      "open_date": "2024-07-05 17:00:00",
+      "pair": "BNB/USDT:USDT",
+      "profit_abs": 482.780201
+    },
+    {
+      "open_date": "2024-07-11 07:00:00",
+      "pair": "AVAX/USDT:USDT",
+      "profit_abs": -414.473084
+    },
+    {
+      "open_date": "2024-07-15 04:00:00",
+      "pair": "AVAX/USDT:USDT",
+      "profit_abs": 2292.64
+    },
+    {
+      "open_date": "2024-07-24 19:00:00",
+      "pair": "BNB/USDT:USDT",
+      "profit_abs": 219.0952605
+    },
+    {
+      "open_date": "2024-07-26 06:00:00",
+      "pair": "BTC/USDT:USDT",
+      "profit_abs": -312.14457937
+    },
+    {
+      "open_date": "2024-07-26 16:00:00",
+      "pair": "ETH/USDT:USDT",
+      "profit_abs": -411.5026575
+    },
+    {
+      "open_date": "2024-11-08 16:00:00",
+      "pair": "BTC/USDT:USDT",
+      "profit_abs": 490.57049398
+    },
+    {
+      "open_date": "2024-11-19 03:00:00",
+      "pair": "ADA/USDT:USDT",
+      "profit_abs": -443.4384717
+    },
+    {
+      "open_date": "2024-12-12 14:00:00",
+      "pair": "BTC/USDT:USDT",
+      "profit_abs": 608.46729632
+    },
+    {
+      "open_date": "2024-12-23 06:00:00",
+      "pair": "ETH/USDT:USDT",
+      "profit_abs": -262.07113191
+    },
+    {
+      "open_date": "2025-01-06 17:00:00",
+      "pair": "BNB/USDT:USDT",
+      "profit_abs": -458.48922
+    },
+    {
+      "open_date": "2025-01-08 04:00:00",
+      "pair": "BNB/USDT:USDT",
+      "profit_abs": -598.903228
+    },
+    {
+      "open_date": "2025-01-24 06:00:00",
+      "pair": "BTC/USDT:USDT",
+      "profit_abs": -934.50873139
+    },
+    {
+      "open_date": "2025-02-07 17:00:00",
+      "pair": "BTC/USDT:USDT",
+      "profit_abs": -449.03155888
+    },
+    {
+      "open_date": "2025-02-10 15:00:00",
+      "pair": "BTC/USDT:USDT",
+      "profit_abs": -323.19914736
+    },
+    {
+      "open_date": "2025-02-11 04:00:00",
+      "pair": "BTC/USDT:USDT",
+      "profit_abs": -1.56178124
+    },
+    {
+      "open_date": "2025-05-16 03:00:00",
+      "pair": "BTC/USDT:USDT",
+      "profit_abs": -637.55048998
+    },
+    {
+      "open_date": "2025-09-16 03:00:00",
+      "pair": "ETH/USDT:USDT",
+      "profit_abs": 68.0801487
+    },
+    {
+      "open_date": "2025-09-26 17:00:00",
+      "pair": "BTC/USDT:USDT",
+      "profit_abs": -399.2545242
+    },
+    {
+      "open_date": "2025-09-30 07:00:00",
+      "pair": "BTC/USDT:USDT",
+      "profit_abs": -1251.32436671
+    },
+    {
+      "open_date": "2025-10-21 03:00:00",
+      "pair": "BTC/USDT:USDT",
+      "profit_abs": 1314.34238898
+    },
+    {
+      "open_date": "2025-11-10 07:00:00",
+      "pair": "LTC/USDT:USDT",
+      "profit_abs": -330.09667667
+    },
+    {
+      "open_date": "2025-12-22 07:00:00",
+      "pair": "ETH/USDT:USDT",
+      "profit_abs": -846.246425
+    },
+    {
+      "open_date": "2025-12-24 04:00:00",
+      "pair": "ETH/USDT:USDT",
+      "profit_abs": 0.03052342
+    },
+    {
+      "open_date": "2026-01-05 06:00:00",
+      "pair": "LTC/USDT:USDT",
+      "profit_abs": -567.36887289
+    },
+    {
+      "open_date": "2026-01-06 07:00:00",
+      "pair": "LTC/USDT:USDT",
+      "profit_abs": -186.13698075
+    },
+    {
+      "open_date": "2026-01-07 02:00:00",
+      "pair": "LTC/USDT:USDT",
+      "profit_abs": -553.1941116
+    },
+    {
+      "open_date": "2026-01-14 15:00:00",
+      "pair": "BTC/USDT:USDT",
+      "profit_abs": -376.16320842
+    },
+    {
+      "open_date": "2026-01-30 02:00:00",
+      "pair": "LTC/USDT:USDT",
+      "profit_abs": 755.000701
+    },
+    {
+      "open_date": "2026-03-09 06:50:00",
+      "pair": "LTC/USDT:USDT",
+      "profit_abs": -864.36683125
+    },
+    {
+      "open_date": "2026-06-11 07:00:00",
+      "pair": "LINK/USDT:USDT",
+      "profit_abs": -426.74537745
+    },
+    {
+      "open_date": "2026-06-12 06:00:00",
+      "pair": "ETH/USDT:USDT",
+      "profit_abs": -1754.81926
+    },
+    {
+      "open_date": "2026-06-15 04:00:00",
+      "pair": "ETH/USDT:USDT",
+      "profit_abs": 4056.88809722
+    },
+    {
+      "open_date": "2026-06-22 02:00:00",
+      "pair": "ADA/USDT:USDT",
+      "profit_abs": 371.09
+    },
+    {
+      "open_date": "2026-07-03 04:00:00",
+      "pair": "BNB/USDT:USDT",
+      "profit_abs": -335.700995
+    },
+    {
+      "open_date": "2026-07-17 18:00:00",
+      "pair": "ETH/USDT:USDT",
+      "profit_abs": -490.0203
+    },
+    {
+      "open_date": "2026-08-04 07:00:00",
+      "pair": "SOL/USDT:USDT",
+      "profit_abs": -483.9901385
+    },
+    {
+      "open_date": "2026-08-10 07:00:00",
+      "pair": "DOGE/USDT:USDT",
+      "profit_abs": -516.4852
+    },
+    {
+      "open_date": "2026-08-28 06:00:00",
+      "pair": "LTC/USDT:USDT",
+      "profit_abs": -486.71626986
+    },
+    {
+      "open_date": "2026-09-02 16:00:00",
+      "pair": "BTC/USDT:USDT",
+      "profit_abs": -427.54662016
+    },
+    {
+      "open_date": "2026-09-03 07:00:00",
+      "pair": "BTC/USDT:USDT",
+      "profit_abs": -519.18091938
+    },
+    {
+      "open_date": "2026-09-03 18:00:00",
+      "pair": "BTC/USDT:USDT",
+      "profit_abs": 1393.2834556
+    },
+    {
+      "open_date": "2026-09-07 02:00:00",
+      "pair": "LINK/USDT:USDT",
+      "profit_abs": -438.304252
+    },
+    {
+      "open_date": "2026-11-11 15:00:00",
+      "pair": "ADA/USDT:USDT",
+      "profit_abs": -684.26649975
+    },
+    {
+      "open_date": "2026-11-13 03:00:00",
+      "pair": "ADA/USDT:USDT",
+      "profit_abs": 1048.136
+    },
+    {
+      "open_date": "2026-12-09 17:00:00",
+      "pair": "BTC/USDT:USDT",
+      "profit_abs": 388.77344195
+    }
+  ]
+}

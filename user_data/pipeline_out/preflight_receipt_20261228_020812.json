@@ -1,0 +1,30 @@
+{
+  "stage": "repro",
+  "status": "failed",
+  "timestamp": "2026-12-28T02:08:12",
+  "checks": [
+    {
+      "name": "killzone_neutralized",
+      "ok": true,
+      "msg": "killzone_hours = ()（临时禁用，错位闸门已中性化）"
+    },
+    {
+      "name": "zone_sensitivity_closed",
+      "ok": true,
+      "msg": "换月窗口敏感性三档通过（排序稳定），挂账已关闭"
+    },
+    {
+      "name": "data_manifest",
+      "ok": true,
+      "msg": "数据目录 zw24 manifest 在位且内容有效"
+    },
+    {
+      "name": "metadata_closed",
+      "ok": false,
+      "msg": "元数据未闭合：purge=14 天 < label_horizon-1=16.7 天（label_horizon=17.7 天 P95 实测）且 embargo_configured=False——新候选进入前必须闭合，见 docs/Phase3_首次实跑记录 §2"
+    }
+  ],
+  "note": "",
+  "stage_rc": null,
+  "stage_done_at": null
+}
