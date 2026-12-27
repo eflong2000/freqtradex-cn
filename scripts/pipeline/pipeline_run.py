@@ -151,7 +151,9 @@ def write_receipt(stage: str, status: str, checks: list, note: str = "",
     A2（2026-12-28 龙哥裁）：receipt 带 config_sha256 + config_path（pipeline 配置摘要），
     供 stage 校验头与 A4 链式哈希做漂移定位锚点。"""
     PIPELINE_OUT.mkdir(parents=True, exist_ok=True)
-    ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+    # 时间戳带微秒（%f）：同秒连写两 receipt 文件名不再相同——秒级时间戳同名覆盖会
+    # 使 prev 指向自己、链断（码哥 A4 复验 P2，龙哥 12-28 裁当日修）
+    ts = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
     f = PIPELINE_OUT / f"preflight_receipt_{ts}.json"
     doc = {
         "stage": stage,
