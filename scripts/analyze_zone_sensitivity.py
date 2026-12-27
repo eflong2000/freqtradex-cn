@@ -35,7 +35,7 @@ def load_pair_table(zip_path: str) -> dict:
     total_trades = len(s["trades"]) if isinstance(s["trades"], list) else s.get("total_trades", s["trades"])
     total_pct = s["profit_total_abs"] / s["starting_balance"] * 100
     out["__TOTAL__"] = {"trades": total_trades, "pct": total_pct,
-                        "winrate": s["winrate"]}
+                        "winrate": s["winrate"] * 100}  # meta.json winrate 是 0~1 比例
     return out, s
 
 
