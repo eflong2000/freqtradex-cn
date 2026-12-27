@@ -173,6 +173,25 @@ def run_stage(stage: str, args) -> int:
         print(f"[error] 阶段脚本未实现: {script.name}")
         return 1
     extra = args.pass_args or []
+    # A1（2026-12-28 首核）：repro 阶段从 pipeline 配置 repro 块注入缺省参数（显式 pass_args 优先）
+    cfg = getattr(args, "_cfg", None)
+    if stage == "repro" and cfg and cfg.get("repro"):
+        rep = cfg["repro"]
+        rep_map = {
+            "--config": ("config", str), "--strategy": ("strategy", str),
+            "--timerange": ("timerange", str),
+        }
+        for flag, (key, _t) in rep_map.items():
+            if key in rep and flag not in extra and not any(
+                a.startswith(flag + "=") for a in extra
+            ):
+                extra.append(f"{flag}={rep[key]}")
+        bl = rep.get("baseline") or {}
+        for flag, key in (("--baseline-trades", "trades"), ("--baseline-pct", "pct"),
+                          ("--baseline-winrate", "winrate")):
+            if key in bl and flag not in extra and not any(a.startswith(flag + "=") for a in extra):
+                extra.append(f"{flag}={bl[key]}")
+        print(f"[info] repro 参数从 pipeline 配置 repro 块注入（显式参数优先）")
     if args.datadir and "--datadir" not in extra:
         extra = ["--datadir", args.datadir] + list(extra)
     py = REPO / ".venv" / "Scripts" / "python.exe"
@@ -195,6 +214,7 @@ def main() -> int:
         return 2
 
     cfg = load_pipeline_config(args.pipeline_config) if args.pipeline_config else None
+    args._cfg = cfg  # run_stage 的 repro 参数注入用
 
     # 模板承诺用法：--datadir 未给时从 --pipeline-config 读取
     if args.datadir is None and cfg and cfg.get("datadir"):

@@ -3,6 +3,13 @@
   "strategy": "ChanSmartMoneyStrategyCN",
   "datadir": "user_data/data/zw24",
   "timerange": "20200102-20261225",
+  "repro": {
+    "_comment": "repro 阶段块（A1 新增：pipeline_run 注入 p3_repro 参数）。repro=上游基线复现（非 CN 策略），strategy/config/timerange/baseline 均为上游口径",
+    "strategy": "ChanSmartMoneyStrategy",
+    "config": "user_data/configs/config_binance_repro.json",
+    "timerange": "20240301-20260920",
+    "baseline": {"trades": 205, "pct": 78.78, "winrate": 55.6}
+  },
   "repro_baseline": {"trades": 205, "pct": 78.78, "winrate": 55.6},
   "preflight": {
     "_comment": "准入检查项声明（第1-3查直接读策略/文档/manifest 硬核验，本块作声明记录；strategy_sha_frozen=码哥 P2-2 挂账待实现）",
