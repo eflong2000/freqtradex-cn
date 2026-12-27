@@ -38,8 +38,12 @@ def gen_variant(preset: str) -> str:
     cfg = PRESET_CLASS[preset]
     cls = f"ChanAblation_{preset}"
     GEN_DIR.mkdir(parents=True, exist_ok=True)
+    # 变体目录独立后，--strategy-path 只解析 _gen_strategies，需注入生产策略目录找基类
+    prod_dir = str(REPO / "user_data" / "strategies").replace("\\", "\\\\")
     body = (
         "'''消融变体 " + preset + "（p3_ablation.py 自动生成，勿手改）'''\n"
+        "import sys\n"
+        "sys.path.insert(0, r'" + prod_dir + "')\n"
         "from ChanAblationCN import ChanAblationCN\n\n\n"
         "class " + cls + "(ChanAblationCN):\n"
         "    smc_gate = " + cfg["smc_gate"] + "\n"

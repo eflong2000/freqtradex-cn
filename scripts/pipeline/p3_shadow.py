@@ -34,8 +34,11 @@ MASK = {"BTC/USDT:USDT": "AU", "ETH/USDT:USDT": "AG", "SOL/USDT:USDT": "JM",
 def run_threshold(score: int, datadir: str, config: str, timerange: str) -> dict:
     cls = f"ChanShadow_{score}"
     GEN_DIR.mkdir(parents=True, exist_ok=True)
+    prod_dir = str(REPO / "user_data" / "strategies").replace("\\", "\\\\")
     (GEN_DIR / f"{cls}.py").write_text(
         "'''邻域变体 smc_score_required=" + str(score) + "（p3_shadow.py 自动生成，勿手改）'''\n"
+        "import sys\n"
+        "sys.path.insert(0, r'" + prod_dir + "')\n"
         "from ChanAblationCN import ChanAblationCN\n\n\n"
         "class " + cls + "(ChanAblationCN):\n"
         "    smc_score_required = " + str(score) + "\n",
