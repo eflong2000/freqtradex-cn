@@ -19,9 +19,9 @@ def load_tags(zip_path: str) -> dict:
         d = json.loads(z.read(name))
     s = d["strategy"]["ChanSmartMoneyStrategyCN"]
     tags = s.get("results_per_enter_tag", {})
-    short_tags = {k: v["trades"] for k, v in tags.items() if "short" in k.lower() or "3a" in k.lower() or "3b" in k.lower()}
-    all_tags = {k: v["trades"] for k, v in tags.items()}
-    return all_tags, short_tags
+    if isinstance(tags, list):
+        tags = {t["key"]: t["trades"] for t in tags}
+    return tags
 
 
 def main() -> int:
@@ -30,8 +30,10 @@ def main() -> int:
     ap.add_argument("--after", required=True, help="killzone 中性化版 zip（z24 档）")
     args = ap.parse_args()
 
-    a_all, a_short = load_tags(args.before)
-    b_all, b_short = load_tags(args.after)
+    a_all = load_tags(args.before)
+    b_all = load_tags(args.after)
+    a_short = {k: v for k, v in a_all.items() if "S_" in k or "_3a" in k or "_3b" in k}
+    b_short = {k: v for k, v in b_all.items() if "S_" in k or "_3a" in k or "_3b" in k}
 
     print("=" * 70)
     print("killzone 中性化前/后 enter tag 对比（空头 3a/3b 闸门）")

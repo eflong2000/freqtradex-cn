@@ -32,7 +32,9 @@ def load_pair_table(zip_path: str) -> dict:
         sym = MASK.get(r["key"], r["key"])
         out[sym] = {"trades": r["trades"], "pct": r["profit_total_pct"],
                     "winrate": r["winrate"]}
-    out["__TOTAL__"] = {"trades": s["trades"], "pct": s["profit_total_pct"],
+    total_trades = len(s["trades"]) if isinstance(s["trades"], list) else s.get("total_trades", s["trades"])
+    total_pct = s["profit_total_abs"] / s["starting_balance"] * 100
+    out["__TOTAL__"] = {"trades": total_trades, "pct": total_pct,
                         "winrate": s["winrate"]}
     return out, s
 
