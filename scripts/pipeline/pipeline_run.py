@@ -16,6 +16,7 @@ pre-flight 四查（任一不通过 exit 2，绝不放行）：
 preflight 结果（passed/failed/skipped 三态）一律落 receipt JSON，stage 结束后补写阶段结果。
 """
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -127,12 +128,25 @@ def preflight(datadir: str | None = None, cfg: dict | None = None) -> tuple[int,
     return (0 if all_ok else 2), checks
 
 
-def write_receipt(stage: str, status: str, checks: list, note: str = "") -> Path:
-    """落盘 preflight receipt（passed/failed/skipped 三态都有凭据，防「静默跳过」）。"""
+def sha256_file(path: Path) -> str:
+    """文件字节 SHA256（二进制读，SHA 铁律：禁用文本模式——LF/CRLF 行尾换算会造假 SHA）。"""
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def write_receipt(stage: str, status: str, checks: list, note: str = "",
+                  cfg_path: Path | None = None) -> Path:
+    """落盘 preflight receipt（passed/failed/skipped 三态都有凭据，防「静默跳过」）。
+
+    A2（2026-12-28 龙哥裁）：receipt 带 config_sha256 + config_path（pipeline 配置摘要），
+    供 stage 校验头与 A4 链式哈希做漂移定位锚点。"""
     PIPELINE_OUT.mkdir(parents=True, exist_ok=True)
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
     f = PIPELINE_OUT / f"preflight_receipt_{ts}.json"
-    f.write_text(json.dumps({
+    doc = {
         "stage": stage,
         "status": status,           # passed | failed | skipped
         "timestamp": datetime.now().isoformat(timespec="seconds"),
@@ -140,7 +154,11 @@ def write_receipt(stage: str, status: str, checks: list, note: str = "") -> Path
         "note": note,
         "stage_rc": None,
         "stage_done_at": None,
-    }, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
+    }
+    if cfg_path is not None:
+        doc["config_path"] = str(cfg_path)
+        doc["config_sha256"] = sha256_file(cfg_path)
+    f.write_text(json.dumps(doc, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
     return f
 
 
@@ -215,6 +233,7 @@ def main() -> int:
 
     cfg = load_pipeline_config(args.pipeline_config) if args.pipeline_config else None
     args._cfg = cfg  # run_stage 的 repro 参数注入用
+    cfg_path = Path(args.pipeline_config).resolve() if args.pipeline_config else None
 
     # 模板承诺用法：--datadir 未给时从 --pipeline-config 读取
     if args.datadir is None and cfg and cfg.get("datadir"):
@@ -224,17 +243,23 @@ def main() -> int:
     if not args.skip_preflight:
         rc, checks = preflight(args.datadir, cfg)
         if rc != 0:
-            receipt = write_receipt(args.stage, "failed", checks)
+            receipt = write_receipt(args.stage, "failed", checks, cfg_path=cfg_path)
             print(f"[preflight] 拒绝执行：适配层残留未关闭，先修口径再固化管道（龙哥 12-27 裁）")
             print(f"[receipt] {receipt}")
             return rc
         os.environ["PIPELINE_PREFLIGHT"] = "passed"
-        receipt = write_receipt(args.stage, "passed", checks)
+        receipt = write_receipt(args.stage, "passed", checks, cfg_path=cfg_path)
         print("[preflight] 全部通过，流水线准入")
     else:
         os.environ["PIPELINE_PREFLIGHT"] = "skipped"
-        receipt = write_receipt(args.stage, "skipped", [], "--skip-preflight --debug（显式调试）")
+        receipt = write_receipt(args.stage, "skipped", [], "--skip-preflight --debug（显式调试）",
+                                cfg_path=cfg_path)
         print(f"[preflight] 跳过（--debug 显式）")
+
+    # A2：stage 校验头注入——期望 config_sha256 经环境变量传给阶段脚本（wf 先行）
+    if cfg_path is not None:
+        os.environ["PIPELINE_CONFIG_PATH"] = str(cfg_path)
+        os.environ["PIPELINE_CONFIG_SHA256"] = sha256_file(cfg_path)
 
     rc = run_stage(args.stage, args)
     finalize_receipt(receipt, rc)
