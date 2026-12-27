@@ -18,7 +18,16 @@
     "data_manifest": true,
     "strategy_sha_frozen": false
   },
-  "wf": {"start": "20210101", "end": "20261225", "fold_months": 6, "purge_days": 14, "warmup_days": 90},
+  "ablation": {
+    "_comment": "消融阶段块（A3 新增：pipeline_run 注入 p3_ablation 参数）。config=CN 生产回测配置；presets=ChanAblationCN 四档开关矩阵",
+    "config": "user_data/configs/config_futures_cn.json",
+    "presets": ["base", "no_smc", "btc_gate", "ml_gate"]
+  },
+  "shadow": {
+    "_comment": "影子阶段块（A3 新增：pipeline_run 注入 p3_shadow 参数）。config=CN 生产回测配置",
+    "config": "user_data/configs/config_futures_cn.json"
+  },
+  "wf": {"start": "20210101", "end": "20261225", "fold_months": 6, "purge_days": 14, "warmup_days": 90, "config": "user_data/configs/config_futures_cn.json"},
   "metadata": {
     "_comment": "第 4 查实数来源（2026-12-28 首核：第4查从本块读实数，不再硬编码 False）。新候选复制后必须替换为本候选实测：label_horizon_days=标签前向收益窗口（交易级 P95）/ purge_days=折窗隔离带宽度（须 ≥ label_horizon_days-1，否则第4查 FAIL 拒绝执行）/ embargo_configured=显式 embargo 机制是否配置（false 则第4查 FAIL）",
     "limit_pct_source": "现行规则表（经验值，未经交易所官网逐品种核验）",

@@ -16,7 +16,14 @@
     "data_manifest": true,
     "strategy_sha_frozen": false
   },
-  "wf": {"start": "20210101", "end": "20261225", "fold_months": 6, "purge_days": 14, "warmup_days": 90},
+  "ablation": {
+    "config": "user_data/configs/config_futures_cn.json",
+    "presets": ["base", "no_smc", "btc_gate", "ml_gate"]
+  },
+  "shadow": {
+    "config": "user_data/configs/config_futures_cn.json"
+  },
+  "wf": {"start": "20210101", "end": "20261225", "fold_months": 6, "purge_days": 14, "warmup_days": 90, "config": "user_data/configs/config_futures_cn.json"},
   "metadata": {
     "limit_pct_source": "现行规则表（经验值，未经交易所官网逐品种核验）",
     "label_horizon_days": 17.7,

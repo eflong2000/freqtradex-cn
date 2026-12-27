@@ -64,13 +64,14 @@ def stage_config_guard() -> None:
 
 
 def run_fold(strategy: str, datadir: Path, config: Path, fold_start: datetime,
-             fold_end: datetime, purge_days: int) -> dict:
+             fold_end: datetime, purge_days: int, warmup_days: int) -> dict:
     """单折回测：预热+purge 前置，折窗内交易重算统计。
 
     purge_days 为显式入参（2026-12-27 小尼复核 P0-2 修复：此前只写进 manifest 未传给切分，
     传 CLI --purge-days 实际仍按全局常量 14 跑，造成「元数据记录 ≠ 实际口径」静默错配）。
+    warmup_days 为显式入参（2026-12-28 A3：入配置驱动，替代全局常量 WARMUP_DAYS）。
     """
-    bt_start = fold_start - timedelta(days=WARMUP_DAYS + purge_days)
+    bt_start = fold_start - timedelta(days=warmup_days + purge_days)
     r = subprocess.run(
         [str(PY), "-m", "freqtrade", "backtesting",
          "--config", str(config), "--strategy", strategy,
@@ -121,6 +122,8 @@ def main() -> int:
     ap.add_argument("--end", required=True, help="YYYYMMDD")
     ap.add_argument("--fold-months", type=int, default=6)
     ap.add_argument("--purge-days", type=int, default=PURGE_DAYS)
+    ap.add_argument("--warmup-days", type=int, default=WARMUP_DAYS,
+                    help="策略预热天数（A3：从 pipeline 配置 wf 块注入，缺省 90）")
     args = ap.parse_args()
 
     start = datetime.strptime(args.start, "%Y%m%d")
@@ -135,11 +138,12 @@ def main() -> int:
         )
         folds.append((cur, nxt))
         cur = nxt
-    print(f"[wf] 折数={len(folds)} x {args.fold_months}月 | purge={args.purge_days}天 warmup={WARMUP_DAYS}天")
+    print(f"[wf] 折数={len(folds)} x {args.fold_months}月 | purge={args.purge_days}天 warmup={args.warmup_days}天")
 
     results = []
     for i, (s, e) in enumerate(folds, 1):
-        r = run_fold(args.strategy, Path(args.datadir), Path(args.config), s, e, args.purge_days)
+        r = run_fold(args.strategy, Path(args.datadir), Path(args.config), s, e,
+                     args.purge_days, args.warmup_days)
         # P0-2 断言：manifest 自称 purge_days 必须等于实际用于切分的值（防「记录≠口径」静默错配）
         if r["purge_days_used"] != args.purge_days:
             print(f"[wf] ❌ 断言失败：折{i:02d} 实际 purge={r['purge_days_used']} ≠ 自称={args.purge_days}")
@@ -210,7 +214,7 @@ def main() -> int:
     mf.parent.mkdir(parents=True, exist_ok=True)
     mf.write_text(json.dumps({
         "strategy": args.strategy, "datadir": args.datadir, "folds": len(results),
-        "purge_days": args.purge_days, "warmup_days": WARMUP_DAYS,
+        "purge_days": args.purge_days, "warmup_days": args.warmup_days,
         "per_fold": results,
         "summary": {"mean": float(pcts.mean()), "median": float(np.median(pcts)),
                     "pos_ratio": float(pos), "std": float(pcts.std(ddof=1)),

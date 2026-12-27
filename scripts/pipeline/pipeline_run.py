@@ -191,25 +191,59 @@ def run_stage(stage: str, args) -> int:
         print(f"[error] 阶段脚本未实现: {script.name}")
         return 1
     extra = args.pass_args or []
-    # A1（2026-12-28 首核）：repro 阶段从 pipeline 配置 repro 块注入缺省参数（显式 pass_args 优先）
     cfg = getattr(args, "_cfg", None)
-    if stage == "repro" and cfg and cfg.get("repro"):
-        rep = cfg["repro"]
-        rep_map = {
-            "--config": ("config", str), "--strategy": ("strategy", str),
-            "--timerange": ("timerange", str),
-        }
-        for flag, (key, _t) in rep_map.items():
-            if key in rep and flag not in extra and not any(
-                a.startswith(flag + "=") for a in extra
-            ):
-                extra.append(f"{flag}={rep[key]}")
-        bl = rep.get("baseline") or {}
-        for flag, key in (("--baseline-trades", "trades"), ("--baseline-pct", "pct"),
-                          ("--baseline-winrate", "winrate")):
-            if key in bl and flag not in extra and not any(a.startswith(flag + "=") for a in extra):
-                extra.append(f"{flag}={bl[key]}")
-        print(f"[info] repro 参数从 pipeline 配置 repro 块注入（显式参数优先）")
+    # 阶段参数注入（A1 repro / A3 wf+ablation+shadow · 2026-12-28）：
+    # 从 pipeline 配置对应块补缺省参数，CLI 显式（pass_args）优先——显式优于隐式，
+    # 不破坏调试能力。datadir 全局逻辑在下方统一处理。
+    def _inject(flag: str, value) -> None:
+        """flag 未被显式给出（--flag 或 --flag=x）时注入 --flag=value。"""
+        if flag in extra or any(a.startswith(flag + "=") for a in extra):
+            return
+        extra.append(f"{flag}={value}")
+
+    if cfg:
+        if stage == "repro" and cfg.get("repro"):
+            rep = cfg["repro"]
+            for flag, key in (("--config", "config"), ("--strategy", "strategy"),
+                              ("--timerange", "timerange")):
+                if key in rep:
+                    _inject(flag, rep[key])
+            bl = rep.get("baseline") or {}
+            for flag, key in (("--baseline-trades", "trades"), ("--baseline-pct", "pct"),
+                              ("--baseline-winrate", "winrate")):
+                if key in bl:
+                    _inject(flag, bl[key])
+            print("[info] repro 参数从 pipeline 配置 repro 块注入（显式参数优先）")
+        elif stage == "wf" and cfg.get("wf"):
+            wf = cfg["wf"]
+            if cfg.get("strategy"):
+                _inject("--strategy", cfg["strategy"])
+            for flag, key in (("--config", "config"), ("--start", "start"),
+                              ("--end", "end"), ("--fold-months", "fold_months"),
+                              ("--purge-days", "purge_days"), ("--warmup-days", "warmup_days")):
+                if key in wf:
+                    _inject(flag, wf[key])
+            print("[info] wf 参数从 pipeline 配置 wf 块注入（显式参数优先）")
+        elif stage == "ablation" and cfg.get("ablation"):
+            abl = cfg["ablation"]
+            for flag, key in (("--config", "config"),):
+                if key in abl:
+                    _inject(flag, abl[key])
+            if cfg.get("timerange"):
+                _inject("--timerange", cfg["timerange"])
+            if abl.get("presets"):
+                # nargs="+" 参数不能合并成单个 --presets=x（argparse 会把含空格字符串当单值），拆开注入
+                if "--presets" not in extra:
+                    extra.extend(["--presets"] + [str(p) for p in abl["presets"]])
+            print("[info] ablation 参数从 pipeline 配置 ablation 块注入（显式参数优先）")
+        elif stage == "shadow" and cfg.get("shadow"):
+            sh = cfg["shadow"]
+            for flag, key in (("--config", "config"),):
+                if key in sh:
+                    _inject(flag, sh[key])
+            if cfg.get("timerange"):
+                _inject("--timerange", cfg["timerange"])
+            print("[info] shadow 参数从 pipeline 配置 shadow 块注入（显式参数优先）")
     if args.datadir and "--datadir" not in extra:
         extra = ["--datadir", args.datadir] + list(extra)
     py = REPO / ".venv" / "Scripts" / "python.exe"
