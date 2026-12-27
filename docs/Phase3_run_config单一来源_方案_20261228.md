@@ -89,6 +89,23 @@
 | A3 | wf/ablation/shadow 配置驱动 + warmup 入配置 | 各 stage 零 CLI 参数纯配置跑通（dry-run 探针） |
 | A4 | 五 stage 全接 receipt 校验 + 模板/文档同步 | 全链路 pipeline_run 一次跑通（repro PASS 后 wf） |
 
+### 4.1 A4 验收项预登记（龙哥 12-28 裁，不等到 A4 跑完才想起）
+
+1. **fail-closed 收紧（必做）**：wf stage 校验头改 fail-closed——无 receipt 环境变量、
+   无有效 config_sha256、且非 --debug 显式路径 → exit 2 拒绝，不放行。
+   A2 软校验（无环境变量跳过）仅作过渡。与 IETF 链式 receipt 同向：链式校验的
+   前提是缺 receipt 即拒绝，不是缺 receipt 即默认通过。
+2. **链式哈希（增强项，IETF Stage Receipts 参照）**：每 stage receipt 带前一 stage
+   receipt 摘要，使「哪一 stage 的输入摘要/配置摘要/输出摘要首先不同」可离线定位——
+   跨 stage 配置漂移在第一个分叉点定位，而非只校验「当前 stage 与当前配置一致」。
+3. **模板/文档同步**：pipeline_config_template.json 与 docs（本方案 + Phase3 首次实跑
+   记录）与实现逐位一致。
+
+> A2「旧用法放行」定性（龙哥 12-28 咬，已说明）：A2 三场景实测中「旧用法 rc=0」=
+> p3_wf 独立直跑路径（不经 pipeline_run、无 pipeline config 参数，guard 无校验对象
+> → 打印提示跳过）。定性＝无 receipt 默认放行（漏洞形态，非 --skip-preflight --debug
+> 显式路径）——A4 按 4.1-1 fail-closed 收紧。
+
 ## 5. 边界（不加新功能）
 
 - regime --zip 产物链、strategy_sha_frozen（码哥 P2-2）、真 WF 嵌套（Phase 3.2）、
