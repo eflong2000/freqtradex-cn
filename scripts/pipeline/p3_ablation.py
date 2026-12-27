@@ -141,10 +141,13 @@ def main() -> int:
 
     # ml_gate 档自检（P0-1 防再犯：ML 门控只作用多头）
     # 判据：①多头>0（否则=门控全灭，旧 bug 形态）②多头<base 多头（门控真在筛）
-    # ③空头差异在槽位竞争容差内——max_open_trades 有限时，多头被筛→仓位槽释放/占用时序变化，
-    #   空头成交集合必然轻微漂移（2026-12-27 实测：空头 139 vs 141，差异 3+1 笔集中在同一周）。
-    #   小尼建议的「空头==base 完全一致」在有限槽位下不可达，改判：差异 > max(3, 5%×base 空头)
-    #   才判代码级异常 exit 2，否则打印明细人工判读。
+    # ③空头差异在容差内——注意：本判据仅是「防回归烟测」，不是「门控只作用多头」的证明。
+    #   空头差异机制（小尼 2026-12-27 实测校正）：两档入场时最大并发均只有 3 仓，从未触及
+    #   max_open_trades=6；差异周（09-04~09-09）ml_gate 已实现亏损约 9.8k vs base 约 1.4-2.7k，
+    #   更像权益回落导致资金容量收紧（stake 固定 3 万/仓，可用资金随权益缩水），非槽位竞争。
+    #   直接证据（签批成立要件，挂账待补）：同条件两份原始 enter_short 信号列逐位一致，
+    #   或关闭资金/槽位约束的对照回测。未补前只可写「在容差内一致，机制路径未直接验证」。
+    #   容差 max(3, 5%) 无独立依据，仅作回归烟测阈值，不作证明。
     if "ml_gate" in results and base["n_long"] > 0:
         mg = results["ml_gate"]
         if mg["n_long"] <= 0:
@@ -156,11 +159,11 @@ def main() -> int:
         d_short = abs(mg["n_short"] - base["n_short"])
         tol = max(3, int(0.05 * base["n_short"]))
         if d_short > tol:
-            print(f"\n[ablation] ❌ 自检失败：ml_gate 空头差 {d_short} > 槽位竞争容差 {tol}（疑似代码级异常影响空头）→ exit 2")
+            print(f"\n[ablation] ❌ 自检失败：ml_gate 空头差 {d_short} > 容差 {tol}（疑似代码级异常影响空头）→ exit 2")
             return 2
-        print(f"\n[ablation] ✅ ml_gate 自检通过：多头 {mg['n_long']}（base {base['n_long']}，筛掉 "
+        print(f"\n[ablation] ✅ ml_gate 自检通过（烟测级）：多头 {mg['n_long']}（base {base['n_long']}，筛掉 "
               f"{base['n_long'] - mg['n_long']} 笔）、空头 {mg['n_short']} vs base {base['n_short']}"
-              f"（差 {d_short} ≤ 容差 {tol}，槽位竞争预期内）")
+              f"（差 {d_short} ≤ 容差 {tol}，机制路径未直接验证，见注释）")
 
     mf = REPO / "user_data" / "pipeline_out" / f"ablation_{args.timerange}.json"
     mf.parent.mkdir(parents=True, exist_ok=True)
