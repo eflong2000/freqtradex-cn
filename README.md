@@ -28,7 +28,7 @@ freqtradex-cn/
 │   ├── strategies/          # 三策略（ChanSmartMoneyStrategy 主力 / ChanFuturesStrategy 基座 / ChanStructStrategy 教学）
 │   ├── configs/             # config_futures_cn.json（国内化）+ 上游原 configs
 │   ├── ml/                  # train_ml.py + ml_best_long.joblib（D2=A 全量保留）
-│   └── data/binance/futures/ # 天勤转换数据（gitignore 不推）
+│   ├── data/                # 双目录物理隔离：binance/=enc 复现（真币），binanceusdm/=国内伪装（天勤转换）
 ├── scripts/                 # tqsdk_to_freqtrade.py 转换层等工具
 └── docs/                    # 计划/报告
 ```
