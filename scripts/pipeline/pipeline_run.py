@@ -1,27 +1,49 @@
 """Phase 3 验证流水线入口 + pre-flight 硬闸（龙哥 12-27 裁示：适配层残留未关闭→拒绝执行）
 
 用法：
-  .venv/Scripts/python.exe scripts/pipeline/pipeline_run.py --stage repro|wf|ablation|shadow|regime [--config ...]
+  .venv/Scripts/python.exe scripts/pipeline/pipeline_run.py --stage repro|wf|ablation|shadow|regime \\
+    --pipeline-config user_data/pipeline_configs/ChanSmartMoneyStrategyCN.json [--datadir ...]
 
 pre-flight 四查（任一不通过 exit 2，绝不放行）：
   1. killzone 中性化/禁用：CN 策略 killzone_hours == ()（或国内时段定义已落）
   2. 换月窗口敏感性已关闭：Phase2_2 记录含关闭结论标记
   3. 数据 manifest 在位：roll_exclusion_manifest_{5m,60m}.json
-  4. 元数据闭合（阻塞级）：label_horizon 已定义 + purge≥label_horizon-1 + embargo 已配置
+  4. 元数据闭合（阻塞级）：从 --pipeline-config 的 metadata 块读实数——
+     label_horizon_days 已定义 + purge_days ≥ label_horizon_days-1 + embargo_configured=true
+     （2026-12-28 首核：第 4 查从候选配置读实数，不再硬编码 False）
+
+--skip-preflight 仅允许显式搭配 --debug（裁示 12-27 硬要求）；
+preflight 结果（passed/failed/skipped 三态）一律落 receipt JSON，stage 结束后补写阶段结果。
 """
 import argparse
+import json
 import os
 import re
+import subprocess
 import sys
+from datetime import datetime
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 STRAT_CN = REPO / "user_data" / "strategies" / "ChanSmartMoneyStrategyCN.py"
 PHASE22 = REPO / "docs" / "Phase2_2记录_20261227.md"
 DATA_DIR = REPO / "user_data" / "data" / "binanceusdm" / "futures"
+PIPELINE_OUT = REPO / "user_data" / "pipeline_out"
 
-# 预注册基准数字（enc 基线，2026-12-27 逐位复现核对）：205 笔 / +78.78% / 胜率 55.6%
-REPRO_BASELINE = {"trades": 205, "pct": 78.78, "winrate": 55.6}
+
+def load_pipeline_config(path: str) -> dict:
+    """加载 --pipeline-config JSON（rapidjson，与 freqtradex config 体系一致：注释/尾逗号允许）。"""
+    import rapidjson
+    p = Path(path)
+    if not p.exists():
+        print(f"[error] pipeline 配置不存在: {p}")
+        sys.exit(2)
+    try:
+        with p.open(encoding="utf-8") as f:
+            return rapidjson.load(f, parse_mode=rapidjson.PM_COMMENTS | rapidjson.PM_TRAILING_COMMAS)
+    except Exception as e:  # noqa: BLE001
+        print(f"[error] pipeline 配置解析失败: {e}")
+        sys.exit(2)
 
 
 def check_killzone() -> tuple[bool, str]:
@@ -64,32 +86,74 @@ def check_data_manifest(datadir: str | None) -> tuple[bool, str]:
     return True, f"数据目录 {dd.name} manifest 在位且内容有效"
 
 
-def check_metadata_closed() -> tuple[bool, str]:
-    """第 4 查（阻塞级·龙哥 12-27 裁）：元数据闭合检查。
-    label_horizon 已定义 + purge≥label_horizon-1 + 显式 embargo 配置，三者齐才放行。
+def check_metadata_closed(cfg: dict | None) -> tuple[bool, str]:
+    """第 4 查（阻塞级·龙哥 12-27 裁，2026-12-28 首核改实数读取）：元数据闭合检查。
+
+    从 --pipeline-config 的 metadata 块读实数（不再硬编码 False）：
+      label_horizon_days + purge_days + embargo_configured 三者齐才放行。
+    判据：label_horizon 已定义（实数）+ purge ≥ label_horizon-1 + 显式 embargo 配置。
     当前缠论线：label_horizon=17.7 天（P95 实测）但 purge=14 天不足 + embargo 缺失 ⇒ 未闭合。
-    新候选进入流水线前必须闭合本检查项（pipeline_config 的 metadata 块提供依据）。"""
-    label_horizon_defined = False   # 缠论线已实测 17.7 天，但 purge/embargo 未闭合
-    purge_sufficient = False        # purge=14 < 16.7
-    embargo_configured = False      # 显式 embargo 机制缺失
-    if not (label_horizon_defined and purge_sufficient and embargo_configured):
-        return False, ("元数据未闭合（label_horizon=17.7 天已定义，但 purge=14<label_horizon-1 "
-                       "且 embargo 未配置）——新候选进入前必须闭合，见 docs/Phase3_首次实跑记录 §2")
-    return True, "元数据闭合（label_horizon+purge 宽度+embargo 齐）"
+    新候选进入流水线前必须闭合本检查项（--pipeline-config 的 metadata 块提供实数依据）。"""
+    if not cfg:
+        return False, "第 4 查需 --pipeline-config 提供 metadata 实数块（label_horizon_days/purge_days/embargo_configured）"
+    md = cfg.get("metadata") or {}
+    lh = md.get("label_horizon_days")
+    purge = md.get("purge_days")
+    emb = md.get("embargo_configured")
+    if not isinstance(lh, (int, float)):
+        return False, f"metadata.label_horizon_days 非实数: {lh!r}（label_horizon 未定义，闭合前置）"
+    if not isinstance(purge, (int, float)):
+        return False, f"metadata.purge_days 非实数: {purge!r}"
+    if purge < lh - 1:
+        return False, (f"元数据未闭合：purge={purge} 天 < label_horizon-1={lh - 1} 天"
+                       f"（label_horizon={lh} 天 P95 实测）且 embargo_configured={emb}——"
+                       f"新候选进入前必须闭合，见 docs/Phase3_首次实跑记录 §2")
+    if emb is not True:
+        return False, f"元数据未闭合：embargo_configured={emb}（显式 embargo 机制缺失）"
+    return True, f"元数据闭合（label_horizon={lh} 天 + purge={purge} ≥ {lh - 1} + embargo 已配置）"
 
 
-def preflight(datadir: str | None = None) -> int:
-    checks = [check_killzone(), check_zone_sensitivity(), check_data_manifest(datadir),
-              check_metadata_closed()]
+def preflight(datadir: str | None = None, cfg: dict | None = None) -> tuple[int, list]:
+    checks = [
+        ("killzone_neutralized", *check_killzone()),
+        ("zone_sensitivity_closed", *check_zone_sensitivity()),
+        ("data_manifest", *check_data_manifest(datadir)),
+        ("metadata_closed", *check_metadata_closed(cfg)),
+    ]
     all_ok = True
-    for i, (ok, msg) in enumerate(checks, 1):
+    for i, (name, ok, msg) in enumerate(checks, 1):
         print(f"[preflight {i}/4] {'PASS' if ok else 'FAIL'} - {msg}")
         all_ok = all_ok and ok
-    if not all_ok:
-        print("[preflight] 拒绝执行：适配层残留未关闭，先修口径再固化管道（龙哥 12-27 裁）")
-        return 2
-    print("[preflight] 全部通过，流水线准入")
-    return 0
+    return (0 if all_ok else 2), checks
+
+
+def write_receipt(stage: str, status: str, checks: list, note: str = "") -> Path:
+    """落盘 preflight receipt（passed/failed/skipped 三态都有凭据，防「静默跳过」）。"""
+    PIPELINE_OUT.mkdir(parents=True, exist_ok=True)
+    ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+    f = PIPELINE_OUT / f"preflight_receipt_{ts}.json"
+    f.write_text(json.dumps({
+        "stage": stage,
+        "status": status,           # passed | failed | skipped
+        "timestamp": datetime.now().isoformat(timespec="seconds"),
+        "checks": [{"name": n, "ok": ok, "msg": m} for (n, ok, m) in checks],
+        "note": note,
+        "stage_rc": None,
+        "stage_done_at": None,
+    }, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
+    return f
+
+
+def finalize_receipt(receipt: Path | None, stage_rc: int) -> None:
+    """stage 结束后补写阶段结果（receipt 存在性=阶段验证凭据，防 receipt 静默缺失）。"""
+    if receipt is None or not receipt.exists():
+        print(f"[error] receipt 缺失: {receipt}（preflight/skip 未落 receipt，阶段结果不可追溯）→ exit 2")
+        sys.exit(2)
+    d = json.loads(receipt.read_text(encoding="utf-8"))
+    d["stage_rc"] = stage_rc
+    d["stage_done_at"] = datetime.now().isoformat(timespec="seconds")
+    receipt.write_text(json.dumps(d, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
+    print(f"[receipt] {receipt}")
 
 
 def run_stage(stage: str, args) -> int:
@@ -111,7 +175,6 @@ def run_stage(stage: str, args) -> int:
     extra = args.pass_args or []
     if args.datadir and "--datadir" not in extra:
         extra = ["--datadir", args.datadir] + list(extra)
-    import subprocess
     py = REPO / ".venv" / "Scripts" / "python.exe"
     return subprocess.call([str(py), str(script)] + list(extra))
 
@@ -120,18 +183,42 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--stage", required=True, help="repro|wf|ablation|shadow|regime")
     ap.add_argument("--datadir", default=None, help="本次实跑数据目录（pre-flight manifest 校验对象）")
-    ap.add_argument("--skip-preflight", action="store_true", help="危险开关：跳过 pre-flight（仅调试用）")
+    ap.add_argument("--pipeline-config", default=None, help="pipeline 配置 JSON（第 4 查 metadata 实数来源）")
+    ap.add_argument("--debug", action="store_true", help="调试模式：--skip-preflight 的唯一合法搭配")
+    ap.add_argument("--skip-preflight", action="store_true", help="危险开关：跳过 pre-flight（仅 --debug 下允许）")
     ap.add_argument("pass_args", nargs="*", help="透传给阶段脚本的参数")
     args = ap.parse_args()
 
+    # --skip-preflight 仅显式 --debug（龙哥 12-27 裁示：禁止静默跳过硬闸）
+    if args.skip_preflight and not args.debug:
+        print("[error] --skip-preflight 仅允许显式搭配 --debug（龙哥 12-27 裁示）→ exit 2")
+        return 2
+
+    cfg = load_pipeline_config(args.pipeline_config) if args.pipeline_config else None
+
+    # 模板承诺用法：--datadir 未给时从 --pipeline-config 读取
+    if args.datadir is None and cfg and cfg.get("datadir"):
+        args.datadir = cfg["datadir"]
+        print(f"[info] --datadir 从 --pipeline-config 读取: {args.datadir}")
+
     if not args.skip_preflight:
-        rc = preflight(args.datadir)
+        rc, checks = preflight(args.datadir, cfg)
         if rc != 0:
+            receipt = write_receipt(args.stage, "failed", checks)
+            print(f"[preflight] 拒绝执行：适配层残留未关闭，先修口径再固化管道（龙哥 12-27 裁）")
+            print(f"[receipt] {receipt}")
             return rc
         os.environ["PIPELINE_PREFLIGHT"] = "passed"
+        receipt = write_receipt(args.stage, "passed", checks)
+        print("[preflight] 全部通过，流水线准入")
     else:
         os.environ["PIPELINE_PREFLIGHT"] = "skipped"
-    return run_stage(args.stage, args)
+        receipt = write_receipt(args.stage, "skipped", [], "--skip-preflight --debug（显式调试）")
+        print(f"[preflight] 跳过（--debug 显式）")
+
+    rc = run_stage(args.stage, args)
+    finalize_receipt(receipt, rc)
+    return rc
 
 
 if __name__ == "__main__":

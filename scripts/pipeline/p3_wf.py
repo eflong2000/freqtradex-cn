@@ -144,6 +144,11 @@ def main() -> int:
                 idx = np.concatenate([rng.integers(0, n - blk + 1, n_blk)[:, None]
                                       + np.arange(blk)[None, :]]).ravel()[:n]
                 means.append(pcts[idx].mean())
+            uniq_blk = len(set(round(float(v), 6) for v in means))
+            if uniq_blk == 1:
+                print(f"\n[wf] ❌ bootstrap 退化自检失败：块长{blk} 重采样唯一值=1"
+                      f"（数据无变异的退化形态，CI=点估计）→ exit 2（龙哥 12-27 裁示硬要求）")
+                return 2
             lo, hi = np.percentile(means, [2.5, 97.5])
             print(f"    块长{blk:>2}: [{lo:+.2f}, {hi:+.2f}]（含0={'是' if lo <= 0 <= hi else '否'}）")
 
@@ -163,7 +168,9 @@ def main() -> int:
                 seg_means.append(seg[idx].mean())
             uniq = len(set(round(float(v), 6) for v in seg_means))
             if uniq == 1:
-                print(f"    ⚠️ {label} bootstrap 退化：重采样唯一值=1（CI=点估计，不作区间证据）")
+                print(f"\n[wf] ❌ bootstrap 退化自检失败：{label} 重采样唯一值=1（CI=点估计，"
+                      f"块长≥段长或数据无变异的退化形态）→ exit 2（龙哥 12-27 裁示硬要求）")
+                return 2
             lo, hi = np.percentile(seg_means, [2.5, 97.5])
             note = "（n=4 信息量极低，仅探索性）" if m < 8 else ""
             print(f"    {label} (n={m}, 块长{blk}): 均值 {seg.mean():+.2f}% "

@@ -1,0 +1,20 @@
+{
+  "_comment": "当前候选 ChanSmartMoneyStrategyCN 的流水线配置（2026-12-28 首核落地）。metadata 块=第 4 查实数来源。当前状态：元数据未闭合（purge=14 < label_horizon-1=16.7，embargo 未配置）⇒ preflight 第 4 查 FAIL，拒绝执行——这是硬闸预期行为，闭合后才放行（见 docs/Phase3_首次实跑记录 §2 阻塞级挂账）。",
+  "strategy": "ChanSmartMoneyStrategyCN",
+  "datadir": "user_data/data/zw24",
+  "timerange": "20200102-20261225",
+  "repro_baseline": {"trades": 205, "pct": 78.78, "winrate": 55.6},
+  "preflight": {
+    "killzone_neutralized": true,
+    "zone_sensitivity_closed": true,
+    "data_manifest": true,
+    "strategy_sha_frozen": false
+  },
+  "wf": {"start": "20210101", "end": "20261225", "fold_months": 6, "purge_days": 14, "warmup_days": 90},
+  "metadata": {
+    "limit_pct_source": "现行规则表（经验值，未经交易所官网逐品种核验）",
+    "label_horizon_days": 17.7,
+    "purge_days": 14,
+    "embargo_configured": false
+  }
+}
