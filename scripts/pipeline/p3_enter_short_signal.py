@@ -10,9 +10,9 @@
     --timerange 20200102-20261225
 """
 import argparse
-import pickle
 import subprocess
 import sys
+import zipfile
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
@@ -42,14 +42,20 @@ def run_backtest_export_signals(strategy: str, datadir: str, config: str, timera
 
 
 def load_signals(export_dir: Path) -> dict:
-    """加载导出的信号 pickle：{pair: df(enter_long, enter_short, ...)}。"""
-    out = {}
-    for f in sorted(export_dir.glob("*_signals.pkl")):
-        with open(f, "rb") as fh:
-            df = pickle.load(fh)
-        pair = f.name.split("_signals.pkl")[0].replace("_", "/", 1)
-        out[pair] = df
-    return out
+    """从导出的 backtest zip 内读 signals.pkl（joblib 格式，{strategy: {pair: df}}）。
+
+    注意：freqtrade 的 --export signals 把 signals 存进 zip 内的 *_signals.pkl entry，
+    不是文件系统单独文件（2026-12-28 首核实探确认）。
+    """
+    import io
+    import joblib
+    zpath = sorted(export_dir.glob("*.zip"))[-1]
+    with zipfile.ZipFile(zpath) as z:
+        entry = [n for n in z.namelist() if n.endswith("_signals.pkl")][0]
+        buf = io.BytesIO(z.read(entry))
+        sig = joblib.load(buf)
+    strat = list(sig.keys())[0]
+    return sig[strat]
 
 
 def main() -> int:
