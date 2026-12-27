@@ -1,0 +1,102 @@
+"""Phase 3 验证流水线入口 + pre-flight 硬闸（龙哥 12-27 裁示：适配层残留未关闭→拒绝执行）
+
+用法：
+  .venv/Scripts/python.exe scripts/pipeline/pipeline_run.py --stage repro|wf|ablation|shadow|regime [--config ...]
+
+pre-flight 三查（任一不通过 exit 2，绝不放行）：
+  1. killzone 中性化/禁用：CN 策略 killzone_hours == ()（或国内时段定义已落）
+  2. 换月窗口敏感性已关闭：Phase2_2 记录含关闭结论标记
+  3. 数据 manifest 在位：roll_exclusion_manifest_{5m,60m}.json
+"""
+import argparse
+import re
+import sys
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[2]
+STRAT_CN = REPO / "user_data" / "strategies" / "ChanSmartMoneyStrategyCN.py"
+PHASE22 = REPO / "docs" / "Phase2_2记录_20261227.md"
+DATA_DIR = REPO / "user_data" / "data" / "binanceusdm" / "futures"
+
+# 预注册基准数字（enc 基线，2026-12-27 逐位复现核对）：205 笔 / +78.78% / 胜率 55.6%
+REPRO_BASELINE = {"trades": 205, "pct": 78.78, "winrate": 55.6}
+
+
+def check_killzone() -> tuple[bool, str]:
+    txt = STRAT_CN.read_text(encoding="utf-8")
+    # 只匹配类体内真实赋值行（行首 4 空格缩进），docstring 注释里引用上游值不算
+    m = re.search(r"^    killzone_hours\s*=\s*(\([^)]*\))", txt, re.MULTILINE)
+    if not m:
+        return False, f"CN 策略无 killzone_hours 声明：{STRAT_CN}"
+    val = m.group(1)
+    if val == "()":
+        return True, "killzone_hours = ()（临时禁用，错位闸门已中性化）"
+    return False, f"killzone_hours = {val}（未中性化/未禁用，拒绝执行）"
+
+
+def check_zone_sensitivity() -> tuple[bool, str]:
+    txt = PHASE22.read_text(encoding="utf-8")
+    if "挂账关闭" in txt and "敏感性测试通过" in txt:
+        return True, "换月窗口敏感性三档通过（排序稳定），挂账已关闭"
+    return False, "Phase2_2 记录未见敏感性关闭结论（12/24/36 三档未收口），拒绝执行"
+
+
+def check_data_manifest() -> tuple[bool, str]:
+    missing = [f for f in ("roll_exclusion_manifest_5m.json", "roll_exclusion_manifest_60m.json")
+               if not (DATA_DIR / f).exists()]
+    if missing:
+        return False, f"数据 manifest 缺失: {missing}"
+    return True, "数据 manifest 在位（5m/60m）"
+
+
+def preflight() -> int:
+    checks = [check_killzone(), check_zone_sensitivity(), check_data_manifest()]
+    all_ok = True
+    for i, (ok, msg) in enumerate(checks, 1):
+        print(f"[preflight {i}/3] {'PASS' if ok else 'FAIL'} - {msg}")
+        all_ok = all_ok and ok
+    if not all_ok:
+        print("[preflight] 拒绝执行：适配层残留未关闭，先修口径再固化管道（龙哥 12-27 裁）")
+        return 2
+    print("[preflight] 全部通过，流水线准入")
+    return 0
+
+
+def run_stage(stage: str, args) -> int:
+    stages = {
+        "repro": "p3_repro",
+        "wf": "p3_wf",
+        "ablation": "p3_ablation",
+        "shadow": "p3_shadow",
+        "regime": "p3_regime",
+    }
+    mod = stages.get(stage)
+    if not mod:
+        print(f"[error] 未知阶段 {stage}，可选: {list(stages)}")
+        return 1
+    script = Path(__file__).parent / f"{mod}.py"
+    if not script.exists():
+        print(f"[error] 阶段脚本未实现: {script.name}")
+        return 1
+    extra = " ".join(args.pass_args or [])
+    import subprocess
+    py = REPO / ".venv" / "Scripts" / "python.exe"
+    return subprocess.call([str(py), str(script)] + (extra.split() if extra else []))
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--stage", required=True, help="repro|wf|ablation|shadow|regime")
+    ap.add_argument("--skip-preflight", action="store_true", help="危险开关：跳过 pre-flight（仅调试用）")
+    ap.add_argument("pass_args", nargs="*", help="透传给阶段脚本的参数")
+    args = ap.parse_args()
+
+    if not args.skip_preflight:
+        rc = preflight()
+        if rc != 0:
+            return rc
+    return run_stage(args.stage, args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
