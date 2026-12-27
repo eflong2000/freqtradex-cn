@@ -13,3 +13,6 @@ user_data/plot/
 user_data/freqaimodels/
 user_data/notebooks/
 user_data/.cache/
+user_data/pipeline_out/
+user_data/strategies/ChanAblation_*.py
+user_data/strategies/ChanShadow_*.py
