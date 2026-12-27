@@ -1,8 +1,8 @@
 {
-    "_comment": "freqtradex-cn 国内期货回测配置（10 品种 5m 起步，D3 拍板）。上游 config_futures.json 国内化版：exchange.name=binance 为数据目录约定（回测不连交易所，国内数据存 user_data/data/binance/futures/）；pair 格式 {SYM}/CN:CN（base=品种, quote=CN, settle=CN）。成本模型（手续费/滑点/保证金）Phase 3.2 落，当前 stake_amount/fee 为占位值，不得用于下结论。",
+    "_comment": "freqtradex-cn 国内期货回测配置（10 品种 5m 起步，D3 拍板）。上游 config_futures.json 国内化版：exchange=binanceusdm 引擎伪装（回测不连交易所，国内数据存 user_data/data/binanceusdm/futures/）；**pair 伪装映射**（品种→OKX真实pair，真名对照 docs/pair_mask.md）：AU→BTC / AG→ETH / JM→SOL / SC→BNB / M→XRP / MA→DOGE / TA→ADA / RB→AVAX / SA→LINK / RU→LTC。USDT=CNY 语义占位，金额单位失真，Phase 3.2 成本模型用合约乘数/price_tick 还原真实 CNY 口径。成本模型（手续费/滑点/保证金）Phase 3.2 落，当前 stake_amount 为占位值，不得用于下结论。",
     "max_open_trades": 6,
-    "stake_currency": "CNY",
-    "stake_amount": 100000,
+    "stake_currency": "USDT",
+    "stake_amount": 30000,
     "tradable_balance_ratio": 0.99,
     "fiat_display_currency": "CNY",
     "dry_run": true,
@@ -27,22 +27,22 @@
         "order_book_top": 1
     },
     "exchange": {
-        "name": "binance",
+        "name": "binanceusdm",
         "key": "",
         "secret": "",
-        "ccxt_config": {},
-        "ccxt_async_config": {},
+        "ccxt_config": {"timeout": 30000},
+        "ccxt_async_config": {"timeout": 30000, "aiohttp_proxy": "http://127.0.0.1:7890"},
         "pair_whitelist": [
-            "AU/CN:CN",
-            "AG/CN:CN",
-            "JM/CN:CN",
-            "SC/CN:CN",
-            "M/CN:CN",
-            "MA/CN:CN",
-            "TA/CN:CN",
-            "RB/CN:CN",
-            "SA/CN:CN",
-            "RU/CN:CN"
+            "BTC/USDT:USDT",
+            "ETH/USDT:USDT",
+            "SOL/USDT:USDT",
+            "BNB/USDT:USDT",
+            "XRP/USDT:USDT",
+            "DOGE/USDT:USDT",
+            "ADA/USDT:USDT",
+            "AVAX/USDT:USDT",
+            "LINK/USDT:USDT",
+            "LTC/USDT:USDT"
         ],
         "pair_blacklist": []
     },

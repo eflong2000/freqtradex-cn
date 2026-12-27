@@ -12,7 +12,8 @@
     夜盘 02:30 北京 = 前一日 18:30 UTC（K 线序列仍按时间升序，freqtrade 不关心自然日归属）
   - 价格：raw as returned，不做复权、不做换月处理（换月口径在 Phase 2.2 单独写死）
   - volume：天勤 bar 成交量（手）原值直传；OI 进附加文件不混入
-  - pair 命名：{SYM}/CN:CN（base=品种, quote=CN, settle=CN），文件名 {SYM}_CN_CN-{tf}-futures.feather
+  - pair 命名：{SYM}/USDT:USDT（**USDT=CNY 语义占位**——回测引擎伪装 binance 交易所，金额单位失真；
+    Phase 3.2 成本模型用合约乘数/price_tick 还原真实 CNY 口径），文件名 {SYM}_USDT_USDT-{tf}-futures.feather
 
 用法：
   python scripts/tqsdk_to_freqtrade.py --src <csv目录> --dst <freqtrade数据目录> --tf 5m [--symbols AU AG JM ...]
@@ -27,6 +28,21 @@ import pandas as pd
 
 # 品种：文件前缀 → 标准简码（与 symbol_info_10.csv 对齐）
 DEFAULT_SYMBOLS = ["AU", "AG", "JM", "SC", "M", "MA", "TA", "RB", "SA", "RU"]
+
+# 国内品种 → OKX 真实永续 pair 伪装映射（引擎 pair 校验强制 pair in markets，无官方绕过口）
+# 文件名用伪装名（BTC_USDT_USDT 等），内容=对应国内品种数据；真名对照见 docs/pair_mask.md
+CN_MASK_MAP = {
+    "AU": "BTC_USDT_USDT",
+    "AG": "ETH_USDT_USDT",
+    "JM": "SOL_USDT_USDT",
+    "SC": "BNB_USDT_USDT",
+    "M": "XRP_USDT_USDT",
+    "MA": "DOGE_USDT_USDT",
+    "TA": "ADA_USDT_USDT",
+    "RB": "AVAX_USDT_USDT",
+    "SA": "LINK_USDT_USDT",
+    "RU": "LTC_USDT_USDT",
+}
 
 # 天勤列名模式：{cont}.{field}，field ∈ open/high/low/close/volume/open_oi/close_oi
 _FIELD_PAT = re.compile(r"^(?P<cont>KQ\.m@.+?)\.(?P<field>open|high|low|close|volume|open_oi|close_oi)$")
@@ -46,8 +62,8 @@ def parse_frame(csv_path: Path) -> tuple[str, pd.DataFrame, pd.DataFrame]:
         raise ValueError(f"{csv_path}: 主连代码 {cont} 无法解析 symbol")
     sym = m.group("sym").upper()
 
-    # 时间：北京时间 naive → UTC
-    dt_utc = pd.to_datetime(df["datetime"]) - pd.Timedelta(hours=8)
+    # 时间：北京时间 naive → UTC（tz-aware，与 freqtrade feather 标准一致）
+    dt_utc = (pd.to_datetime(df["datetime"]) - pd.Timedelta(hours=8)).dt.tz_localize("UTC")
 
     std = pd.DataFrame({
         "date": dt_utc,
@@ -90,6 +106,8 @@ def main() -> int:
     symbols = args.symbols or DEFAULT_SYMBOLS
 
     done, failed = [], []
+    # freqtrade timeframe 文件名映射：60m→1h（freqtrade 内部 60m=1h 但文件名按传入字符串）
+    tf_file = {"60m": "1h"}.get(args.tf, args.tf)
     for sym in symbols:
         src_file = src_dir / f"{sym}_{args.tf}.csv"
         if not src_file.exists():
@@ -98,7 +116,7 @@ def main() -> int:
         try:
             sym_parsed, std, oi = parse_frame(src_file)
             qc_frame(sym, args.tf, std, len(pd.read_csv(src_file)))
-            pair = f"{sym}_CN_CN-{args.tf}"
+            pair = f"{CN_MASK_MAP[sym]}-{tf_file}"
             std.to_feather(dst_dir / f"{pair}-futures.feather")
             oi.to_feather(dst_dir / f"{pair}-open_interest.feather")
             done.append(sym)
