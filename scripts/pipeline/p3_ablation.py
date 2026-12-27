@@ -96,6 +96,7 @@ def main() -> int:
 
     base = results.get("base")
     print("\n[ablation] 差异表（vs base）:")
+    print("  ⚠️ 单窗口 ablation：以下排序仅对该测试窗口有效，不构成组件必要性的架构证据（龙哥 12-27 裁示）")
     print(f"  base: {base['trades']}笔 {base['pct']:+.2f}%")
     for preset, r in results.items():
         if preset == "base":

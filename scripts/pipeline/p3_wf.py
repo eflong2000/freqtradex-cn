@@ -1,15 +1,17 @@
-"""P3-2 walk-forward / OOF（收官轮 2 的脚本化）：滚动原点 OOF 切分 + 逐折统计 + bootstrap 块长敏感性
+"""P3-2 walk-forward / OOF（收官轮 2 的脚本化）：滚动原点 OOF 切分 + purge gap + 逐折统计
 
 口径（写死）：
-  - 滚动原点：train 窗用于策略运行（本策略无参数拟合，train 窗=上下文预热），
-    test 窗出逐折 markout 收益；折间无重叠
-  - 每折跑 freqtrade backtesting（timerange=test 窗 + 前置预热 90 天）
-  - 主统计：逐折 profit_total_pct 的均值/中位/正折占比 + bootstrap 块长(4/8/16) CI
+  - 滚动原点：折窗不重叠；每折回测 timerange = 折起点前推 (warmup_days + purge_days) ~ 折终点
+  - purge gap（龙哥 12-27 裁示硬要求）：warmup 90 天后、折窗起点前留 purge_days=14 天；
+    回测后按 trades 明细 open_date 过滤——只统计 open_date 落在折窗内的交易，
+    预热区/purge 区交易剔除（标签边界泄漏防护：open 在窗外的交易其 label 形成于窗外）
+  - 折统计重算（不读 meta 总量）：折内 trades 的 Σprofit_abs / starting_balance × 100、
+    胜率、笔数；报告含 per-fold 明细 + 折间方差（std/spread），不报单均值
   - 多重比较纪律：单折 p 值只报名义，不聚合宣称（收官教训 p=0.044）
 
 用法：
   .venv/Scripts/python.exe scripts/pipeline/p3_wf.py \
-    --strategy ChanSmartMoneyStrategyCN --datadir user_data/data/z24 \
+    --strategy ChanSmartMoneyStrategyCN --datadir user_data/data/zw24 \
     --config user_data/configs/config_futures_cn.json \
     --start 20210101 --end 20261225 --fold-months 6
 """
@@ -18,7 +20,7 @@ import json
 import subprocess
 import sys
 import zipfile
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import numpy as np
@@ -26,30 +28,46 @@ import numpy as np
 REPO = Path(__file__).resolve().parents[2]
 PY = REPO / ".venv" / "Scripts" / "python.exe"
 
+WARMUP_DAYS = 90   # 策略预热（缠论分型/中枢形成需要上下文）
+PURGE_DAYS = 14    # purge gap：折窗起点前的隔离带（标签边界泄漏防护）
 
-def run_fold(strategy: str, datadir: Path, config: Path, start: str, end: str, warmup_days: int = 90) -> dict:
+
+def run_fold(strategy: str, datadir: Path, config: Path, fold_start: datetime,
+             fold_end: datetime) -> dict:
+    """单折回测：预热+purge 前置，折窗内交易重算统计。"""
+    bt_start = fold_start - timedelta(days=WARMUP_DAYS + PURGE_DAYS)
     r = subprocess.run(
         [str(PY), "-m", "freqtrade", "backtesting",
          "--config", str(config), "--strategy", strategy,
-         "--timerange", f"{start}-{end}", "--cache", "none",
+         "--timerange", f"{bt_start.strftime('%Y%m%d')}-{fold_end.strftime('%Y%m%d')}",
+         "--cache", "none",
          "--timeframe", "1h", "--timeframe-detail", "5m",
          "--datadir", str(datadir)],
         cwd=REPO, capture_output=True, text=True, timeout=7200,
     )
     if r.returncode != 0:
-        raise RuntimeError(f"回测失败 {strategy} {start}-{end}: {r.stderr[-500:]}")
+        raise RuntimeError(f"回测失败 {strategy} {fold_start.date()}: {r.stderr[-500:]}")
     zips = sorted((REPO / "user_data" / "backtest_results").glob("backtest-result-*.zip"),
                   key=lambda p: p.stat().st_mtime)
     with zipfile.ZipFile(zips[-1]) as z:
         jf = [n for n in z.namelist() if n.endswith(".json")][0]
         d = json.loads(z.read(jf))
     s = d["strategy"][strategy]
-    trades = len(s["trades"]) if isinstance(s["trades"], list) else s["trades"]
+    starting = s["starting_balance"]
+    trades = s["trades"] if isinstance(s["trades"], list) else []
+    # 折窗过滤（purge）：open_date 必须落在折窗内；预热/purge 区交易剔除
+    fs = fold_start.strftime("%Y-%m-%d")
+    fe = fold_end.strftime("%Y-%m-%d")
+    in_fold = [t for t in trades if fs <= str(t["open_date"])[:10] < fe]
+    excluded = len(trades) - len(in_fold)
+    profit_abs = sum(t["profit_abs"] for t in in_fold)
+    wins = sum(1 for t in in_fold if t["profit_abs"] > 0)
     return {
-        "trades": trades,
-        "pct": s["profit_total_abs"] / s["starting_balance"] * 100,
-        "winrate": s["winrate"] * 100,
-        "profit_factor": s["profit_factor"],
+        "trades": len(in_fold),
+        "excluded_warmup": excluded,
+        "pct": profit_abs / starting * 100,
+        "winrate": wins / len(in_fold) * 100 if in_fold else 0.0,
+        "avg_profit_pct": float(np.mean([t["profit_ratio"] for t in in_fold]) * 100) if in_fold else 0.0,
     }
 
 
@@ -61,6 +79,7 @@ def main() -> int:
     ap.add_argument("--start", required=True, help="YYYYMMDD")
     ap.add_argument("--end", required=True, help="YYYYMMDD")
     ap.add_argument("--fold-months", type=int, default=6)
+    ap.add_argument("--purge-days", type=int, default=PURGE_DAYS)
     args = ap.parse_args()
 
     start = datetime.strptime(args.start, "%Y%m%d")
@@ -75,43 +94,54 @@ def main() -> int:
         )
         folds.append((cur, nxt))
         cur = nxt
-    print(f"[wf] 折数={len(folds)} x {args.fold_months}月")
+    print(f"[wf] 折数={len(folds)} x {args.fold_months}月 | purge={args.purge_days}天 warmup={WARMUP_DAYS}天")
 
     results = []
     for i, (s, e) in enumerate(folds, 1):
-        r = run_fold(args.strategy, Path(args.datadir), Path(args.config),
-                     s.strftime("%Y%m%d"), e.strftime("%Y%m%d"))
+        r = run_fold(args.strategy, Path(args.datadir), Path(args.config), s, e, )
         results.append(r)
-        print(f"[wf] 折{i:02d} {s.date()}~{e.date()}: {r['trades']}笔 {r['pct']:+.2f}% 胜率{r['winrate']:.1f}% PF={r['profit_factor']:.3f}")
+        print(f"[wf] 折{i:02d} {s.date()}~{e.date()}: 折内{r['trades']}笔 {r['pct']:+.2f}% "
+              f"胜率{r['winrate']:.1f}% | 剔除预热区{r['excluded_warmup']}笔")
 
     pcts = np.array([r["pct"] for r in results])
     pos = (pcts > 0).mean()
-    print("\n[wf] 汇总:")
-    print(f"  逐折收益: 均值 {pcts.mean():+.2f}% / 中位 {np.median(pcts):+.2f}% / 正折占比 {pos:.0%}")
-    print(f"  逐折波动: std {pcts.std(ddof=1):.2f} / min {pcts.min():+.2f} / max {pcts.max():+.2f}")
+    print("\n[wf] 汇总（per-fold 全量）:")
+    for i, (r, p) in enumerate(zip(results, pcts), 1):
+        print(f"  折{i:02d}: {r['trades']:>3}笔 {p:>+7.2f}% 胜率{r['winrate']:>5.1f}%")
+    print(f"  均值 {pcts.mean():+.2f}% / 中位 {np.median(pcts):+.2f}% / 正折占比 {pos:.0%}")
+    print(f"  折间方差: std {pcts.std(ddof=1):.2f} / spread {pcts.max()-pcts.min():.2f} "
+          f"(min {pcts.min():+.2f} / max {pcts.max():+.2f})")
+    if len(pcts) >= 2 and pcts.std(ddof=1) > abs(pcts.mean()):
+        print("  ⚠️ 折间 std > |均值|：均值不具代表性，以 per-fold 分布为准")
 
     # bootstrap 块长敏感性（4/8/16 折块，块内保持时序依赖）
     rng = np.random.default_rng(42)
     n = len(pcts)
-    print("  bootstrap 块长敏感性（均值 CI 95%，B=2000）:")
-    for blk in (4, 8, 16):
-        if blk > n:
-            continue
-        means = []
-        for _ in range(2000):
-            n_blk = int(np.ceil(n / blk))
-            idx = np.concatenate([rng.integers(0, n - blk + 1, n_blk)[:, None] + np.arange(blk)[None, :]]).ravel()[:n]
-            means.append(pcts[idx].mean())
-        lo, hi = np.percentile(means, [2.5, 97.5])
-        print(f"    块长{blk:>2}: [{lo:+.2f}, {hi:+.2f}]（含0={'是' if lo <= 0 <= hi else '否'}）")
+    if n >= 4:
+        print("  bootstrap 块长敏感性（均值 CI 95%，B=2000）:")
+        for blk in (4, 8, 16):
+            if blk > n:
+                continue
+            means = []
+            for _ in range(2000):
+                n_blk = int(np.ceil(n / blk))
+                idx = np.concatenate([rng.integers(0, n - blk + 1, n_blk)[:, None]
+                                      + np.arange(blk)[None, :]]).ravel()[:n]
+                means.append(pcts[idx].mean())
+            lo, hi = np.percentile(means, [2.5, 97.5])
+            print(f"    块长{blk:>2}: [{lo:+.2f}, {hi:+.2f}]（含0={'是' if lo <= 0 <= hi else '否'}）")
 
     # manifest 落盘
     mf = REPO / "user_data" / "pipeline_out" / f"wf_{args.strategy}_{args.start}_{args.end}.json"
     mf.parent.mkdir(parents=True, exist_ok=True)
     mf.write_text(json.dumps({
         "strategy": args.strategy, "datadir": args.datadir, "folds": len(results),
-        "per_fold": results, "summary": {"mean": float(pcts.mean()), "median": float(np.median(pcts)),
-                                         "pos_ratio": float(pos), "std": float(pcts.std(ddof=1))},
+        "purge_days": args.purge_days, "warmup_days": WARMUP_DAYS,
+        "per_fold": results,
+        "summary": {"mean": float(pcts.mean()), "median": float(np.median(pcts)),
+                    "pos_ratio": float(pos), "std": float(pcts.std(ddof=1)),
+                    "spread": float(pcts.max() - pcts.min()),
+                    "min": float(pcts.min()), "max": float(pcts.max())},
     }, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
     print(f"[wf] manifest: {mf}")
     return 0
