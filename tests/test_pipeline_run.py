@@ -6,11 +6,15 @@ datadir/debug 前置、presets nargs 拆开、regime 无注入。
 presets 反例——不能合并成单个 --presets=x（argparse nargs='+' 会把含空格字符串当单值）。
 运行：.venv/Scripts/python.exe -m unittest discover -s tests -v
 """
+import json
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts" / "pipeline"))
+import _stage_guard  # noqa: E402
 import pipeline_run  # noqa: E402
 
 
@@ -89,6 +93,63 @@ class TestGlobalInject(unittest.TestCase):
     def test_无配置无datadir无debug(self):
         extra = pipeline_run.build_stage_extra("wf", None, ["--start=1"])
         self.assertEqual(extra, ["--start=1"])
+
+
+class TestIntegrationChain(unittest.TestCase):
+    """小尼第 4 轮阻断 1 集成造牙：真实 pipeline 配置→build_stage_extra→write_receipt→
+    stage_receipt_guard 全链——锁死「测试全绿但真实注入四阶段 exit 2」盲区。
+
+    根因：receipt.config_path=pipeline 配置 ≠ stage 实际 --config=freqtrade 配置。
+    修复后 receipt 增记 stage_config_*，guard 绑定校验用 stage_config 字段。
+    本用例用真实 pipeline 配置（tests/fixtures/_p22_dryrun.json 闭合配置）走全链。
+    """
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.out = Path(self.tmp.name) / "pipeline_out"
+        self.out.mkdir()
+        self.pipe_patch = mock.patch.object(pipeline_run, "PIPELINE_OUT", self.out)
+        self.guard_patch = mock.patch.object(_stage_guard, "PIPELINE_OUT", self.out)
+        self.pipe_patch.start()
+        self.guard_patch.start()
+        self.addCleanup(self.pipe_patch.stop)
+        self.addCleanup(self.guard_patch.stop)
+
+    def test_真实配置全链_wf_放行(self):
+        fxt = Path(__file__).resolve().parent / "fixtures"
+        pipe_cfg = fxt / "_p22_dryrun.json"
+        cfg = json.loads(pipe_cfg.read_text(encoding="utf-8"))
+        # ① build_stage_extra：真实注入（--config=freqtrade 回测配置）
+        extra = pipeline_run.build_stage_extra("wf", cfg, [])
+        stage_cfg = next(a[len("--config="):] for a in extra if a.startswith("--config="))
+        # ② write_receipt：pipeline_run 真实写凭据（config_path=pipeline 配置 +
+        #    stage_config_path=stage 实际回测配置，REPO 化绝对路径）
+        stage_abs = Path(stage_cfg)
+        stage_abs = stage_abs if stage_abs.is_absolute() else (pipeline_run.REPO / stage_abs)
+        pipeline_run.write_receipt("wf", "passed", [], cfg_path=pipe_cfg,
+                                   stage_cfg_path=stage_abs)
+        # ③ guard：stage 收到真实注入 argv → 必须 passed（修复前此步 exit 2）
+        with mock.patch.object(sys, "argv", ["p3_wf.py", "--config", stage_cfg]):
+            st = _stage_guard.stage_receipt_guard("wf")
+        self.assertEqual(st, "passed")
+
+    def test_真实配置全链_不同config_必炸(self):
+        fxt = Path(__file__).resolve().parent / "fixtures"
+        pipe_cfg = fxt / "_p22_dryrun.json"
+        cfg = json.loads(pipe_cfg.read_text(encoding="utf-8"))
+        extra = pipeline_run.build_stage_extra("wf", cfg, [])
+        stage_cfg = next(a[len("--config="):] for a in extra if a.startswith("--config="))
+        stage_abs = Path(stage_cfg)
+        stage_abs = stage_abs if stage_abs.is_absolute() else (pipeline_run.REPO / stage_abs)
+        pipeline_run.write_receipt("wf", "passed", [], cfg_path=pipe_cfg,
+                                   stage_cfg_path=stage_abs)
+        # 拿 receipt 顶替其他配置跑 → exit 2（receipt 不绑定本次调用配置）
+        with mock.patch.object(sys, "argv", ["p3_wf.py",
+                                             "--config", "user_data/configs/other.json"]):
+            with self.assertRaises(SystemExit) as cm:
+                _stage_guard.stage_receipt_guard("wf")
+        self.assertEqual(cm.exception.code, 2)
 
 
 if __name__ == "__main__":

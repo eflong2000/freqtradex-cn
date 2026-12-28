@@ -155,21 +155,39 @@ def stage_receipt_guard(stage_name: str, default_config: str | None = None) -> s
         print(f"[guard] env PIPELINE_CONFIG_SHA256={env_sha[:16]}… ≠ receipt {cfg_sha[:16]}… → exit 2")
         sys.exit(2)
 
-    # ④ receipt 绑定调用参数（② guard 残余修复，最低要求）：
-    #    本次实际传入 --config（argv 提取；未传则回退 default_config）必须与
-    #    receipt.config_path 同一文件且重算 SHA 一致——防 receipt 跨配置复用
+    # ④ receipt 绑定调用参数（② guard 残余修复；小尼第 4 轮阻断 1 修正绑定对象）：
+    #    凭据对象 = receipt.stage_config_path/stage_config_sha256（本 stage 实际回测
+    #    配置，pipeline_run 写 receipt 时经 build_stage_extra 解析注入——与
+    #    receipt.config_path=pipeline 配置不是同一文件）。本次实际 --config（argv 提取；
+    #    未传则回退 default_config）必须与之同一文件且重算 SHA 一致——防 receipt
+    #    跨配置复用。路径相对 REPO 解析（stage 子进程 argv 注入相对路径，CWD 无关）。
+    sc_path = r.get("stage_config_path")
+    sc_sha = r.get("stage_config_sha256")
+    if not sc_path or not sc_sha:
+        print("[guard] receipt 无 stage_config_path/stage_config_sha256"
+              "（新凭据必须绑定本 stage 实际回测配置）→ exit 2")
+        sys.exit(2)
+    sp = Path(sc_path)
+    if not sp.exists():
+        print(f"[guard] receipt stage_config 不存在: {sc_path} → exit 2")
+        sys.exit(2)
+    actual_sc = _sha256(sp)
+    if actual_sc != sc_sha:
+        print(f"[guard] receipt stage_config_sha256={sc_sha[:16]}… ≠ 文件重算 "
+              f"{actual_sc[:16]}… → exit 2")
+        sys.exit(2)
     actual_cfg = _extract_cli_value(argv, "--config")
     if actual_cfg is None and default_config is not None:
         actual_cfg = default_config
     if actual_cfg is not None:
-        ap = Path(actual_cfg).resolve()
-        rp = p.resolve()
-        if ap != rp:
-            print(f"[guard] 本次 --config {actual_cfg} ≠ receipt.config_path {cfg_path}"
+        ap = Path(actual_cfg)
+        ap = ap if ap.is_absolute() else (REPO / ap)
+        if ap.resolve() != sp.resolve():
+            print(f"[guard] 本次 --config {actual_cfg} ≠ receipt.stage_config_path {sc_path}"
                   f" → exit 2（receipt 不绑定本次调用配置）")
             sys.exit(2)
-        if _sha256(ap) != cfg_sha:
-            print(f"[guard] 本次 --config 重算 SHA ≠ receipt config_sha256 → exit 2"
+        if _sha256(ap) != sc_sha:
+            print(f"[guard] 本次 --config 重算 SHA ≠ receipt stage_config_sha256 → exit 2"
                   f"（配置内容与 receipt 记录漂移）")
             sys.exit(2)
 

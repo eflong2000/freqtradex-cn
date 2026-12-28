@@ -152,11 +152,16 @@ def latest_receipt() -> Path | None:
 
 
 def write_receipt(stage: str, status: str, checks: list, note: str = "",
-                  cfg_path: Path | None = None) -> Path:
+                  cfg_path: Path | None = None,
+                  stage_cfg_path: Path | None = None) -> Path:
     """落盘 preflight receipt（passed/failed/skipped 三态都有凭据，防「静默跳过」）。
 
     A2（2026-12-28 龙哥裁）：receipt 带 config_sha256 + config_path（pipeline 配置摘要），
-    供 stage 校验头与 A4 链式哈希做漂移定位锚点。"""
+    供 stage 校验头与 A4 链式哈希做漂移定位锚点。
+    小尼第 4 轮复验阻断 1（2026-12-29）：receipt.config_path=pipeline 配置，而 stage 实际
+    用的 --config=freqtrade 回测配置（build_stage_extra 注入）——两者不是同一文件，guard
+    直接比对路径必 exit 2。修：receipt 增记 stage_config_path/stage_config_sha256
+    （该 stage 实际回测配置的绝对路径+字节 SHA），guard 绑定校验用这对字段。"""
     PIPELINE_OUT.mkdir(parents=True, exist_ok=True)
     # 时间戳带微秒（%f）：同秒连写两 receipt 文件名不再相同——秒级时间戳同名覆盖会
     # 使 prev 指向自己、链断（码哥 A4 复验 P2，龙哥 12-28 裁当日修）
@@ -174,6 +179,9 @@ def write_receipt(stage: str, status: str, checks: list, note: str = "",
     if cfg_path is not None:
         doc["config_path"] = str(cfg_path)
         doc["config_sha256"] = sha256_file(cfg_path)
+    if stage_cfg_path is not None:
+        doc["stage_config_path"] = str(stage_cfg_path)
+        doc["stage_config_sha256"] = sha256_file(stage_cfg_path)
     # A4 链式哈希（IETF Stage Receipts 参照，龙哥 12-28 裁预登记第 2 项）：
     # 每 stage receipt 带前一 receipt 摘要——跨 stage 漂移在第一个分叉点离线定位
     prev = latest_receipt()
@@ -314,7 +322,18 @@ def main() -> int:
             print(f"[receipt] {receipt}")
             return rc
         os.environ["PIPELINE_PREFLIGHT"] = "passed"
-        receipt = write_receipt(args.stage, "passed", checks, cfg_path=cfg_path)
+        # 阻断 1 修复（小尼第 4 轮）：receipt 增记本 stage 实际回测配置（build_stage_extra
+        # 纯配置注入解析 --config，REPO 化绝对路径）——guard 绑定校验的对象，不是
+        # pipeline 配置本身（config_path）
+        stage_extra = build_stage_extra(args.stage, cfg, [])
+        stage_cfg = next((a[len("--config="):] for a in stage_extra
+                          if a.startswith("--config=")), None)
+        stage_cfg_abs = None
+        if stage_cfg:
+            sp = Path(stage_cfg)
+            stage_cfg_abs = (sp if sp.is_absolute() else (REPO / sp)).resolve()
+        receipt = write_receipt(args.stage, "passed", checks, cfg_path=cfg_path,
+                                stage_cfg_path=stage_cfg_abs)
         print("[preflight] 全部通过，流水线准入")
     else:
         os.environ["PIPELINE_PREFLIGHT"] = "skipped"

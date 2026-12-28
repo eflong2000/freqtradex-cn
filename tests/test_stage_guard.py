@@ -120,7 +120,13 @@ class TestExtractCliValue(unittest.TestCase):
 
 
 class TestGuardBindConfig(unittest.TestCase):
-    """② guard 残余：receipt 绑定本次调用配置——--config 不一致必炸 exit 2。"""
+    """② guard 残余 + 小尼第 4 轮阻断 1 修正：receipt 绑定本 stage 实际回测配置。
+
+    真实参数模型：receipt.config_path=pipeline 配置（preflight 对象）、
+    receipt.stage_config_path=freqtrade 回测配置（stage 实际 --config，两者不同文件）。
+    测试盲区教训：初版 45/69 测试用同一临时 cfg 同时充当两者——全绿盲区，真实
+    pipeline 注入下四阶段全 exit 2。本类用例全部用双配置模型。
+    """
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -131,50 +137,114 @@ class TestGuardBindConfig(unittest.TestCase):
         self.patch.start()
         self.addCleanup(self.patch.stop)
 
-    def _make_receipt(self, cfg_path: Path) -> None:
+    def _make_receipt(self, pipe_cfg: Path, stage_cfg: Path) -> None:
         _write_receipt(self.out, "preflight_receipt_t.json", {
             "stage": "wf", "status": "passed",
-            "config_path": str(cfg_path),
-            "config_sha256": _sha(cfg_path),
+            "config_path": str(pipe_cfg),
+            "config_sha256": _sha(pipe_cfg),
+            "stage_config_path": str(stage_cfg),
+            "stage_config_sha256": _sha(stage_cfg),
         })
 
-    def test_config一致_放行(self):
-        cfg = Path(self.tmp.name) / "config.json"
-        cfg.write_text("{}", encoding="utf-8")
-        self._make_receipt(cfg)
-        with mock.patch.object(sys, "argv", ["p3_wf.py", "--config", str(cfg)]):
+    def test_双配置模型_config一致_放行(self):
+        # 阻断 1 回归：pipeline 配置 ≠ stage 配置（真实模型），argv --config=stage 配置 → 放行
+        pipe = Path(self.tmp.name) / "pipeline_cfg.json"
+        stage = Path(self.tmp.name) / "freqtrade_cfg.json"
+        pipe.write_text('{"wf": {"config": "user_data/configs/x.json"}}', encoding="utf-8")
+        stage.write_text('{"dry_run": true}', encoding="utf-8")
+        self._make_receipt(pipe, stage)
+        with mock.patch.object(sys, "argv", ["p3_wf.py", "--config", str(stage)]):
             st = _stage_guard.stage_receipt_guard("wf")
         self.assertEqual(st, "passed")
 
     def test_config不同文件_必炸(self):
-        cfg_a = Path(self.tmp.name) / "config_a.json"
-        cfg_b = Path(self.tmp.name) / "config_b.json"
-        cfg_a.write_text("{}", encoding="utf-8")
-        cfg_b.write_text("{}", encoding="utf-8")
-        self._make_receipt(cfg_a)
-        with mock.patch.object(sys, "argv", ["p3_wf.py", "--config", str(cfg_b)]):
+        pipe = Path(self.tmp.name) / "pipeline_cfg.json"
+        stage_a = Path(self.tmp.name) / "stage_a.json"
+        stage_b = Path(self.tmp.name) / "stage_b.json"
+        pipe.write_text("{}", encoding="utf-8")
+        stage_a.write_text("{}", encoding="utf-8")
+        stage_b.write_text("{}", encoding="utf-8")
+        self._make_receipt(pipe, stage_a)
+        with mock.patch.object(sys, "argv", ["p3_wf.py", "--config", str(stage_b)]):
             with self.assertRaises(SystemExit) as cm:
                 _stage_guard.stage_receipt_guard("wf")
         self.assertEqual(cm.exception.code, 2)
 
     def test_config内容漂移_必炸(self):
-        cfg = Path(self.tmp.name) / "config.json"
-        cfg.write_text("{}", encoding="utf-8")
-        self._make_receipt(cfg)
-        cfg.write_text('{"changed": true}', encoding="utf-8")  # 记录 SHA 后内容漂移
-        with mock.patch.object(sys, "argv", ["p3_wf.py", "--config", str(cfg)]):
-            # 内容漂移同时触发 ③ 自洽检查与 ④ 绑定检查——任一都须 exit 2（fail-closed）
+        pipe = Path(self.tmp.name) / "pipeline_cfg.json"
+        stage = Path(self.tmp.name) / "stage.json"
+        pipe.write_text("{}", encoding="utf-8")
+        stage.write_text("{}", encoding="utf-8")
+        self._make_receipt(pipe, stage)
+        stage.write_text('{"changed": true}', encoding="utf-8")  # 记录 SHA 后内容漂移
+        with mock.patch.object(sys, "argv", ["p3_wf.py", "--config", str(stage)]):
             with self.assertRaises(SystemExit) as cm:
                 _stage_guard.stage_receipt_guard("wf")
         self.assertEqual(cm.exception.code, 2)
 
     def test_未传config但有default_按缺省比对(self):
-        cfg = Path(self.tmp.name) / "config.json"
-        cfg.write_text("{}", encoding="utf-8")
-        self._make_receipt(cfg)
+        pipe = Path(self.tmp.name) / "pipeline_cfg.json"
+        stage = Path(self.tmp.name) / "stage.json"
+        pipe.write_text("{}", encoding="utf-8")
+        stage.write_text("{}", encoding="utf-8")
+        self._make_receipt(pipe, stage)
         with mock.patch.object(sys, "argv", ["p3_wf.py"]):
-            st = _stage_guard.stage_receipt_guard("wf", default_config=str(cfg))
+            st = _stage_guard.stage_receipt_guard("wf", default_config=str(stage))
         self.assertEqual(st, "passed")
+
+    def test_receipt无stage_config字段_必炸(self):
+        # 旧格式凭据（只有 config_path/pipeline 配置）不算凭据——fail-closed
+        pipe = Path(self.tmp.name) / "pipeline_cfg.json"
+        pipe.write_text("{}", encoding="utf-8")
+        _write_receipt(self.out, "preflight_receipt_t.json", {
+            "stage": "wf", "status": "passed",
+            "config_path": str(pipe), "config_sha256": _sha(pipe),
+        })
+        with mock.patch.object(sys, "argv", ["p3_wf.py", "--config", str(pipe)]):
+            with self.assertRaises(SystemExit) as cm:
+                _stage_guard.stage_receipt_guard("wf")
+        self.assertEqual(cm.exception.code, 2)
+
+    def test_stage_config文件缺失_必炸(self):
+        # 已移走的 dryrun 场景：receipt 记的 stage_config 文件不存在 → guard exit 2。
+        # 手工写 receipt（stage_config_sha256 假值——文件不存在无法算真 SHA）
+        pipe = Path(self.tmp.name) / "pipeline_cfg.json"
+        stage = Path(self.tmp.name) / "stage_gone.json"
+        pipe.write_text("{}", encoding="utf-8")
+        _write_receipt(self.out, "preflight_receipt_t.json", {
+            "stage": "wf", "status": "passed",
+            "config_path": str(pipe), "config_sha256": _sha(pipe),
+            "stage_config_path": str(stage), "stage_config_sha256": "deadbeef",
+        })
+        with mock.patch.object(sys, "argv", ["p3_wf.py", "--config", str(stage)]):
+            with self.assertRaises(SystemExit) as cm:
+                _stage_guard.stage_receipt_guard("wf")
+        self.assertEqual(cm.exception.code, 2)
+
+
+class TestFixtureChain(unittest.TestCase):
+    """阻断 2 修复锁：fixtures 里完整 dryrun 5 链逐跳 SHA 一致（生产链止于 044041）。
+
+    小尼第 4 轮阻断 2：生产 pipeline_out 曾缺 081526 致链断（broken_at=第3跳）。
+    3 张 dryrun shadow receipt 迁入 fixtures 后，fixtures 5 链（044041→081526→
+    082222→082259→082505）逐跳可验证——生产链健康测试不依赖生产状态文件。
+    """
+
+    def test_fixtures五链完整(self):
+        fxt = Path(__file__).resolve().parent / "fixtures"
+        tail = json.loads((fxt / "preflight_receipt_20261228_082505_401486.json")
+                          .read_text(encoding="utf-8"))
+        with mock.patch.object(_stage_guard, "PIPELINE_OUT", fxt):
+            hops = _stage_guard._verify_prev_chain(tail)
+        self.assertEqual(hops, 4)  # 082505→082259→082222→081526→044041 = 4 跳
+
+    def test_fixtures链首无prev(self):
+        fxt = Path(__file__).resolve().parent / "fixtures"
+        head = json.loads((fxt / "preflight_receipt_20261228_044041.json")
+                          .read_text(encoding="utf-8"))
+        with mock.patch.object(_stage_guard, "PIPELINE_OUT", fxt):
+            hops = _stage_guard._verify_prev_chain(head)
+        self.assertEqual(hops, 0)
 
 
 if __name__ == "__main__":
