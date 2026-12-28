@@ -26,6 +26,7 @@ PY = REPO / ".venv" / "Scripts" / "python.exe"
 
 from _stage_guard import add_guard_args, stage_receipt_guard  # noqa: E402
 from _evidence import collect as collect_evidence  # noqa: E402
+from _readback import verify_timerange_readback  # noqa: E402
 # 变体生成目录独立于生产策略目录（码哥 P2-3：防 list-strategies 把变体当生产策略）
 GEN_DIR = REPO / "user_data" / "_gen_strategies"
 
@@ -62,19 +63,18 @@ def gen_variant(preset: str) -> str:
     return cls
 
 
-def run_backtest(strategy: str, datadir: str, config: str, timerange: str) -> dict:
+def run_backtest(strategy: str, datadir: str, config: str, timerange: str) -> tuple[dict, list]:
+    """返回 (档结果, 实际 argv)——P1-D：command 记实际 argv。"""
     # P1-3/B-09 去 mtime：before/after diff 定位本次产物（--export-filename 不控制主 zip 名）
     bt_dir = REPO / "user_data" / "backtest_results"
     before = {p.name for p in bt_dir.glob("backtest-result-*.zip")}
-    r = subprocess.run(
-        [str(PY), "-m", "freqtrade", "backtesting",
-         "--config", config, "--strategy", strategy,
-         "--strategy-path", str(GEN_DIR),
-         "--timerange", timerange, "--cache", "none",
-         "--timeframe", "1h", "--timeframe-detail", "5m",
-         "--datadir", datadir],
-        cwd=REPO, capture_output=True, text=True, timeout=7200,
-    )
+    cmd = [str(PY), "-m", "freqtrade", "backtesting",
+           "--config", config, "--strategy", strategy,
+           "--strategy-path", str(GEN_DIR),
+           "--timerange", timerange, "--cache", "none",
+           "--timeframe", "1h", "--timeframe-detail", "5m",
+           "--datadir", datadir]
+    r = subprocess.run(cmd, cwd=REPO, capture_output=True, text=True, timeout=7200)
     if r.returncode != 0:
         raise RuntimeError(f"回测失败 {strategy}: {r.stderr[-800:]}")
     after = {p.name for p in bt_dir.glob("backtest-result-*.zip")}
@@ -85,8 +85,8 @@ def run_backtest(strategy: str, datadir: str, config: str, timerange: str) -> di
     with zipfile.ZipFile(out_zip) as z:
         jf = [n for n in z.namelist() if n.endswith(".json")][0]
         d = json.loads(z.read(jf))
-    if strategy not in d.get("strategy", {}):
-        raise RuntimeError(f"zip 读回验证失败：strategy={strategy} 不在 {list(d.get('strategy', {}))}")
+    # P1-A 读回验证：嵌套路径读回 timerange（改 timerange 必炸）
+    verify_timerange_readback(d, strategy, timerange)
     s = d["strategy"][strategy]
     trades = s["trades"] if isinstance(s["trades"], list) else []
     n_long = sum(1 for t in trades if t.get("is_short") is False)
@@ -103,7 +103,7 @@ def run_backtest(strategy: str, datadir: str, config: str, timerange: str) -> di
         "max_drawdown_pct": s["max_drawdown_account"] * 100,
         "per_pair": {r["key"]: r["profit_total_pct"] for r in s["results_per_pair"]},
         "trade_pcts": trade_pcts,
-    }
+    }, cmd
 
 
 def main() -> int:
@@ -118,10 +118,12 @@ def main() -> int:
     args = ap.parse_args()
 
     results = {}
+    all_cmds = []  # P1-D：每档实际 argv 收集
     for preset in args.presets:
         cls = gen_variant(preset)
         print(f"[ablation] {preset} ({cls}) 回测中...")
-        results[preset] = run_backtest(cls, args.datadir, args.config, args.timerange)
+        results[preset], preset_cmd = run_backtest(cls, args.datadir, args.config, args.timerange)
+        all_cmds.append(preset_cmd)
         r = results[preset]
         print(f"[ablation] {preset}: {r['trades']}笔 {r['pct']:+.2f}% 胜率{r['winrate']:.1f}% PF={r['profit_factor']:.3f}")
 
@@ -193,12 +195,17 @@ def main() -> int:
         "note": "2026-12-27 旧 ml_gate 无效档（enable_ml_gate 未开致 0 多头，P0-1）已作废，数字不再引用",
     }
     manifest_results["preflight_status"] = preflight_status
+    # P1-C：记实际跑的全部变体策略文件 SHA 列表（各 preset 的 ChanAblation_<preset>.py，
+    # 非只记 base）；P1-D：seed 处置显式说明（策略无随机组件）
+    _seed_note = ("未显式指定（freqtrade backtesting 无 CLI --seed，config 未设 internals.seed）；"
+                  "已核验策略源码无随机组件（random/np.random 零命中），seed 不影响回测结论")
+    strat_files = [str(GEN_DIR / f"ChanAblation_{p}.py") for p in args.presets]
     manifest_results["evidence"] = collect_evidence(
         PY,
-        ["python", "-m", "freqtrade", "backtesting", "--config", args.config,
-         "--strategy", "ChanAblation_<preset>", "--timerange", args.timerange,
-         "--datadir", args.datadir],
-        args.config, str(GEN_DIR / "ChanAblation_base.py"), datadir=args.datadir,
+        all_cmds,  # P1-D：每档实际 argv（非占位符）
+        args.config, strat_files,
+        datadir=args.datadir, seed_note=_seed_note,
+        expect_strategy_count=len(args.presets),  # P1-C：长度不匹配即 fail
     )
     mf.write_text(json.dumps(manifest_results, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
     if preflight_status != "passed":

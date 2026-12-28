@@ -34,14 +34,15 @@ PY = REPO / ".venv" / "Scripts" / "python.exe"
 
 from _stage_guard import add_guard_args, stage_receipt_guard  # noqa: E402
 from _evidence import collect as collect_evidence  # noqa: E402
+from _readback import verify_timerange_readback  # noqa: E402
 
 WARMUP_DAYS = 90   # 策略预热（缠论分型/中枢形成需要上下文）
 PURGE_DAYS = 14    # purge gap：折窗起点前的隔离带（标签边界泄漏防护）
 
 
 def run_fold(strategy: str, datadir: Path, config: Path, fold_start: datetime,
-             fold_end: datetime, purge_days: int, warmup_days: int) -> dict:
-    """单折回测：预热+purge 前置，折窗内交易重算统计。
+             fold_end: datetime, purge_days: int, warmup_days: int) -> tuple[dict, list]:
+    """单折回测：预热+purge 前置，折窗内交易重算统计。返回 (折结果, 实际 argv)。
 
     purge_days 为显式入参（2026-12-27 小尼复核 P0-2 修复：此前只写进 manifest 未传给切分，
     传 CLI --purge-days 实际仍按全局常量 14 跑，造成「元数据记录 ≠ 实际口径」静默错配）。
@@ -54,15 +55,13 @@ def run_fold(strategy: str, datadir: Path, config: Path, fold_start: datetime,
     # 用集合差替代「glob 按 mtime 取最新」——误取他次产物的概率从竞态降为结构失败。
     bt_dir = REPO / "user_data" / "backtest_results"
     before = {p.name for p in bt_dir.glob("backtest-result-*.zip")}
-    r = subprocess.run(
-        [str(PY), "-m", "freqtrade", "backtesting",
-         "--config", str(config), "--strategy", strategy,
-         "--timerange", timerange,
-         "--cache", "none",
-         "--timeframe", "1h", "--timeframe-detail", "5m",
-         "--datadir", str(datadir)],
-        cwd=REPO, capture_output=True, text=True, timeout=7200,
-    )
+    cmd = [str(PY), "-m", "freqtrade", "backtesting",
+           "--config", str(config), "--strategy", strategy,
+           "--timerange", timerange,
+           "--cache", "none",
+           "--timeframe", "1h", "--timeframe-detail", "5m",
+           "--datadir", str(datadir)]
+    r = subprocess.run(cmd, cwd=REPO, capture_output=True, text=True, timeout=7200)
     if r.returncode != 0:
         raise RuntimeError(f"回测失败 {strategy} {fold_start.date()}: {r.stderr[-500:]}")
     after = {p.name for p in bt_dir.glob("backtest-result-*.zip")}
@@ -73,14 +72,9 @@ def run_fold(strategy: str, datadir: Path, config: Path, fold_start: datetime,
     with zipfile.ZipFile(out_zip) as z:
         jf = [n for n in z.namelist() if n.endswith(".json")][0]
         d = json.loads(z.read(jf))
-    # 读回验证（P1-3）：zip 内 strategy 名匹配 + backtest 时间戳与请求 timerange 一致
-    if strategy not in d.get("strategy", {}):
-        raise RuntimeError(f"zip 读回验证失败：strategy={strategy} 不在 {list(d.get('strategy', {}))}")
-    bs = d.get("backtest_start")
-    if isinstance(bs, (int, float)):
-        got = datetime.fromtimestamp(bs)
-        if abs((got - bt_start).days) > 2:
-            raise RuntimeError(f"zip 读回验证失败：backtest_start={got:%Y%m%d} ≠ 请求 {bt_start:%Y%m%d}")
+    # 读回验证（P1-A 修复：原实现读 zip 顶层 backtest_start——顶层无此键恒 None 死代码；
+    # 真实值在 d["strategy"][strategy]["backtest_start"] 且为字符串，改 timerange 必炸）
+    verify_timerange_readback(d, strategy, timerange)
     s = d["strategy"][strategy]
     starting = s["starting_balance"]
     trades = s["trades"] if isinstance(s["trades"], list) else []
@@ -101,7 +95,7 @@ def run_fold(strategy: str, datadir: Path, config: Path, fold_start: datetime,
         "profit_factor": gross_win / gross_loss if gross_loss > 0 else float("inf"),
         "avg_profit_pct": float(np.mean([t["profit_ratio"] for t in in_fold]) * 100) if in_fold else 0.0,
         "purge_days_used": purge_days,  # 实际用于切分的 purge（P0-2：manifest 自称值==实际值断言依据）
-    }
+    }, cmd
 
 
 def main() -> int:
@@ -137,9 +131,11 @@ def main() -> int:
     print(f"[wf] 折数={len(folds)} x {args.fold_months}月 | purge={args.purge_days}天 warmup={args.warmup_days}天")
 
     results = []
+    all_cmds = []  # P1-D：每折实际 argv 收集（含每折实际 timerange）
     for i, (s, e) in enumerate(folds, 1):
-        r = run_fold(args.strategy, Path(args.datadir), Path(args.config), s, e,
-                     args.purge_days, args.warmup_days)
+        r, fold_cmd = run_fold(args.strategy, Path(args.datadir), Path(args.config), s, e,
+                               args.purge_days, args.warmup_days)
+        all_cmds.append(fold_cmd)
         # P0-2 断言：manifest 自称 purge_days 必须等于实际用于切分的值（防「记录≠口径」静默错配）
         if r["purge_days_used"] != args.purge_days:
             print(f"[wf] ❌ 断言失败：折{i:02d} 实际 purge={r['purge_days_used']} ≠ 自称={args.purge_days}")
@@ -209,12 +205,15 @@ def main() -> int:
     mf = REPO / "user_data" / "pipeline_out" / f"wf_{args.strategy}_{args.start}_{args.end}.json"
     mf.parent.mkdir(parents=True, exist_ok=True)
     strat_file = REPO / "user_data" / "strategies" / f"{args.strategy}.py"
+    # P1-D seed 处置：freqtrade backtesting 无 CLI --seed，config 未设 internals.seed；
+    # 已核验策略源码无随机组件（random/np.random 零命中）→ seed 不影响结论，显式说明
+    _seed_note = ("未显式指定（freqtrade backtesting 无 CLI --seed，config 未设 internals.seed）；"
+                  "已核验策略源码无随机组件（random/np.random 零命中），seed 不影响回测结论")
     evidence = collect_evidence(
         PY,
-        ["python", "-m", "freqtrade", "backtesting", "--config", args.config,
-         "--strategy", args.strategy, "--timerange",
-         f"{args.start}-{args.end}", "--datadir", args.datadir],
-        args.config, str(strat_file), datadir=args.datadir,
+        all_cmds,  # P1-D：每折实际 argv（含每折实际 timerange，非占位符）
+        args.config, [str(strat_file)],
+        datadir=args.datadir, seed_note=_seed_note, expect_strategy_count=1,
     )
     mf.write_text(json.dumps({
         "strategy": args.strategy, "datadir": args.datadir, "folds": len(results),

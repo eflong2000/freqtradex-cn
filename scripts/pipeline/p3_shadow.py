@@ -26,6 +26,7 @@ PY = REPO / ".venv" / "Scripts" / "python.exe"
 
 from _stage_guard import add_guard_args, stage_receipt_guard  # noqa: E402
 from _evidence import collect as collect_evidence  # noqa: E402
+from _readback import verify_timerange_readback  # noqa: E402
 # 变体生成目录独立于生产策略目录（码哥 P2-3）
 GEN_DIR = REPO / "user_data" / "_gen_strategies"
 MASK = {"BTC/USDT:USDT": "AU", "ETH/USDT:USDT": "AG", "SOL/USDT:USDT": "JM",
@@ -34,7 +35,8 @@ MASK = {"BTC/USDT:USDT": "AU", "ETH/USDT:USDT": "AG", "SOL/USDT:USDT": "JM",
         "LTC/USDT:USDT": "RU"}
 
 
-def run_threshold(score: int, datadir: str, config: str, timerange: str) -> dict:
+def run_threshold(score: int, datadir: str, config: str, timerange: str) -> tuple[dict, list]:
+    """返回 (档结果, 实际 argv)——P1-D：command 记实际 argv。"""
     cls = f"ChanShadow_{score}"
     GEN_DIR.mkdir(parents=True, exist_ok=True)
     prod_dir = str(REPO / "user_data" / "strategies").replace("\\", "\\\\")
@@ -49,15 +51,13 @@ def run_threshold(score: int, datadir: str, config: str, timerange: str) -> dict
     # P1-3/B-09 去 mtime：before/after diff 定位本次产物（--export-filename 不控制主 zip 名）
     bt_dir = REPO / "user_data" / "backtest_results"
     before = {p.name for p in bt_dir.glob("backtest-result-*.zip")}
-    r = subprocess.run(
-        [str(PY), "-m", "freqtrade", "backtesting",
-         "--config", config, "--strategy", cls,
-         "--strategy-path", str(GEN_DIR),
-         "--timerange", timerange, "--cache", "none",
-         "--timeframe", "1h", "--timeframe-detail", "5m",
-         "--datadir", datadir],
-        cwd=REPO, capture_output=True, text=True, timeout=7200,
-    )
+    cmd = [str(PY), "-m", "freqtrade", "backtesting",
+           "--config", config, "--strategy", cls,
+           "--strategy-path", str(GEN_DIR),
+           "--timerange", timerange, "--cache", "none",
+           "--timeframe", "1h", "--timeframe-detail", "5m",
+           "--datadir", datadir]
+    r = subprocess.run(cmd, cwd=REPO, capture_output=True, text=True, timeout=7200)
     if r.returncode != 0:
         raise RuntimeError(f"回测失败 {cls}: {r.stderr[-800:]}")
     after = {p.name for p in bt_dir.glob("backtest-result-*.zip")}
@@ -68,8 +68,8 @@ def run_threshold(score: int, datadir: str, config: str, timerange: str) -> dict
     with zipfile.ZipFile(out_zip) as z:
         jf = [n for n in z.namelist() if n.endswith(".json")][0]
         d = json.loads(z.read(jf))
-    if cls not in d.get("strategy", {}):
-        raise RuntimeError(f"zip 读回验证失败：strategy={cls} 不在 {list(d.get('strategy', {}))}")
+    # P1-A 读回验证：嵌套路径读回 timerange（改 timerange 必炸）
+    verify_timerange_readback(d, cls, timerange)
     s = d["strategy"][cls]
     return {
         "trades": len(s["trades"]) if isinstance(s["trades"], list) else s["trades"],
@@ -77,7 +77,7 @@ def run_threshold(score: int, datadir: str, config: str, timerange: str) -> dict
         "winrate": s["winrate"] * 100,
         "per_pair": {MASK.get(r2["key"], r2["key"]): r2["profit_total_pct"]
                      for r2 in s["results_per_pair"]},
-    }
+    }, cmd
 
 
 def buy_hold(datadir: str, timerange: str) -> dict:
@@ -108,9 +108,11 @@ def main() -> int:
     args = ap.parse_args()
 
     results = {}
+    all_cmds = []  # P1-D：每档实际 argv 收集
     for score in (1, 2, 3, 4, 5):
         print(f"[shadow] smc_score_required={score} 回测中...")
-        results[score] = run_threshold(score, args.datadir, args.config, args.timerange)
+        results[score], score_cmd = run_threshold(score, args.datadir, args.config, args.timerange)
+        all_cmds.append(score_cmd)
         r = results[score]
         print(f"[shadow] {score}: {r['trades']}笔 {r['pct']:+.2f}% 胜率{r['winrate']:.1f}%")
 
@@ -139,12 +141,17 @@ def main() -> int:
 
     mf = REPO / "user_data" / "pipeline_out" / f"shadow_{args.timerange}.json"
     mf.parent.mkdir(parents=True, exist_ok=True)
+    # P1-C：记实际跑的五个变体策略文件 SHA 列表（ChanShadow_1..5.py，
+    # 非 ProbeAblation.py 占位）；P1-D：seed 处置显式说明
+    _seed_note = ("未显式指定（freqtrade backtesting 无 CLI --seed，config 未设 internals.seed）；"
+                  "已核验策略源码无随机组件（random/np.random 零命中），seed 不影响回测结论")
+    strat_files = [str(GEN_DIR / f"ChanShadow_{sc}.py") for sc in (1, 2, 3, 4, 5)]
     evidence = collect_evidence(
         PY,
-        ["python", "-m", "freqtrade", "backtesting", "--config", args.config,
-         "--strategy", "ChanShadow_<score>", "--timerange", args.timerange,
-         "--datadir", args.datadir],
-        args.config, str(GEN_DIR / "ProbeAblation.py"), datadir=args.datadir,
+        all_cmds,  # P1-D：每档实际 argv（非占位符）
+        args.config, strat_files,
+        datadir=args.datadir, seed_note=_seed_note,
+        expect_strategy_count=5,  # P1-C：五变体一个不能少
     )
     mf.write_text(json.dumps({"results": results, "buy_hold": bh, "unstable": unstable,
                               "preflight_status": preflight_status,

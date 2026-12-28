@@ -92,5 +92,6 @@
     "trades": 141,
     "n_long": 0,
     "note": "2026-12-27 旧 ml_gate 无效档（enable_ml_gate 未开致 0 多头，P0-1）已作废，数字不再引用"
-  }
+  },
+  "historical_note": "历史件·HEAD 前生成·无 evidence/preflight_status 字段（B-09/P1-3 证据机制落地前产物），不得与新件混用"
 }

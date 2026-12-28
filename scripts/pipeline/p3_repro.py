@@ -26,6 +26,8 @@ PY = REPO / ".venv" / "Scripts" / "python.exe"
 
 from _stage_guard import add_guard_args, stage_receipt_guard  # noqa: E402
 from _evidence import collect as collect_evidence  # noqa: E402
+from _readback import verify_timerange_readback  # noqa: E402
+from _trade_checks import check_trade_level  # noqa: E402
 # 缺省值 = 原硬编码（A1 前版本逐位一致），显式参数/配置可覆盖
 CFG = REPO / "user_data" / "configs" / "config_binance_repro.json"
 STRATEGY = "ChanSmartMoneyStrategy"
@@ -33,7 +35,8 @@ TIMERANGE = "20240301-20260920"
 BASELINE = {"trades": 205, "pct": 78.78, "winrate": 55.6}
 
 
-def run_backtest(config: str, strategy: str, timerange: str) -> Path:
+def run_backtest(config: str, strategy: str, timerange: str) -> tuple[Path, list]:
+    """返回 (产物 zip, 实际 argv)——P1-D：command 记实际 argv（非占位符）。"""
     # P1-3/B-09 去 mtime：before/after diff 定位本次产物（--export-filename 不控制主 zip 名）
     bt_dir = REPO / "user_data" / "backtest_results"
     before = {p.name for p in bt_dir.glob("backtest-result-*.zip")}
@@ -53,13 +56,15 @@ def run_backtest(config: str, strategy: str, timerange: str) -> Path:
     if len(new) != 1:
         print(f"[repro] 本次回测产物定位失败：新增 {len(new)} 个 zip（期望恰 1）")
         sys.exit(1)
-    return bt_dir / new.pop()
+    return bt_dir / new.pop(), cmd
 
 
-def compare(zip_path: Path, strategy: str, baseline: dict) -> int:
+def compare(zip_path: Path, strategy: str, timerange: str, baseline: dict) -> int:
     with zipfile.ZipFile(zip_path) as z:
         jf = [n for n in z.namelist() if n.endswith(".json")][0]
         d = json.loads(z.read(jf))
+    # P1-A 读回验证：嵌套路径读回 timerange（改 timerange 必炸）
+    verify_timerange_readback(d, strategy, timerange)
     s = d["strategy"][strategy]
     trades = s["trades"] if isinstance(s["trades"], list) else s["trades"]
     pct = s["profit_total_abs"] / s["starting_balance"] * 100
@@ -72,43 +77,12 @@ def compare(zip_path: Path, strategy: str, baseline: dict) -> int:
     print(f"[repro] 基准: {baseline['trades']} 笔 / {baseline['pct']}% / 胜率 {baseline['winrate']}%")
     print(f"[repro] 比对: 笔数 {'PASS' if ok_t else 'FAIL'} / pct {'PASS' if ok_p else 'FAIL'} / 胜率 {'PASS' if ok_w else 'FAIL'}")
 
-    # B-09 trade-level 校验（码哥 P2，小尼 P2-1 补全）：汇总三项全等 ≠ 明细一致
-    # ①明细全量字段完整（非前 5 笔抽查）②先判 NaN 再算 Σ ③Σprofit_abs 与
-    # profit_total_abs 自洽 ④trades 非 list（摘要形态）fail-closed 不 skip
-    import math
-    ok_trade = True
-    if not isinstance(trades, list):
-        print(f"[repro] trade-level ❌ trades 非明细列表（type={type(trades).__name__}）"
-              f"——无法逐笔校验，fail-closed → FAIL")
-        ok_trade = False
-    elif not trades:
-        print("[repro] trade-level ❌ 明细为空列表（0 笔）→ FAIL")
-        ok_trade = False
-    else:
-        required = ("pair", "open_date", "profit_abs", "profit_ratio", "is_short")
-        miss = sorted({k for t in trades for k in required if k not in t})
-        if miss:
-            print(f"[repro] trade-level ❌ 明细缺字段: {miss}（全量 {len(trades)} 笔扫描）")
-            ok_trade = False
-        elif len(trades) != baseline["trades"]:
-            print(f"[repro] trade-level ❌ 明细笔数 {len(trades)} ≠ 基准 {baseline['trades']}")
-            ok_trade = False
-        else:
-            # 先判 NaN（NaN 会污染 Σ，NaN 与任何数比较均 False，必须先排除）
-            nan_cnt = sum(1 for t in trades if math.isnan(float(t["profit_abs"])))
-            if nan_cnt:
-                print(f"[repro] trade-level ❌ profit_abs NaN {nan_cnt} 笔 → FAIL")
-                ok_trade = False
-            else:
-                tot = sum(t["profit_abs"] for t in trades)
-                drift = abs(tot - s["profit_total_abs"])
-                if drift > 1e-6:
-                    print(f"[repro] trade-level ❌ Σprofit_abs {tot:.6f} ≠ profit_total_abs "
-                          f"{s['profit_total_abs']:.6f}（差 {drift:.2e} > 1e-6，明细与汇总不自洽）")
-                    ok_trade = False
-                else:
-                    print(f"[repro] trade-level ✅ {len(trades)} 笔明细：全量字段完整 + "
-                          f"零 NaN + Σprofit_abs 自洽（漂移 {drift:.2e}）")
+    # B-09/P2-1 trade-level 三查（纯函数抽至 _trade_checks，持久测试可注入构造数据）：
+    # 汇总三项全等 ≠ 明细一致——①明细全量字段完整 ②先判 NaN 再算 Σ ③Σprofit_abs 自洽
+    # ④trades 非 list/空列表 fail-closed 不 skip
+    ok_trade, trade_msgs = check_trade_level(trades, baseline["trades"], s["profit_total_abs"])
+    for m in trade_msgs:
+        print(f"[repro] trade-level {m}")
 
     if ok_t and ok_p and ok_w and ok_trade:
         print("[repro] 基线复现 PASS——流水线第 0 层可信")
@@ -119,7 +93,8 @@ def compare(zip_path: Path, strategy: str, baseline: dict) -> int:
 
 def main() -> int:
     # A4 stage 校验头（fail-closed 真读 receipt）：缺 passed receipt 即拒绝，绕过 preflight 直跑 → exit 2
-    preflight_status = stage_receipt_guard("repro")
+    # default_config：repro --config 缺省值=CFG，guard 残余②绑定本次调用配置（未显式传参时按缺省比对）
+    preflight_status = stage_receipt_guard("repro", default_config=str(CFG))
     ap = argparse.ArgumentParser()
     add_guard_args(ap)
     ap.add_argument("--config", default=str(CFG), help="repro 回测配置（缺省=原硬编码值）")
@@ -134,21 +109,30 @@ def main() -> int:
                 "winrate": args.baseline_winrate}
     if preflight_status != "passed":
         print(f"\033[91m[⚠️ 标红] preflight={preflight_status}——本阶段结果不构成准入验证凭据\033[0m")
-    z = run_backtest(args.config, args.strategy, args.timerange)
-    rc = compare(z, args.strategy, baseline)
+    z, cmd = run_backtest(args.config, args.strategy, args.timerange)
+    rc = compare(z, args.strategy, args.timerange, baseline)
     # P1-3/B-09：repro 落 manifest（evidence 元数据 + 比对结果，与 wf/ablation/shadow 同构）
     import json as _json
     mf = REPO / "user_data" / "pipeline_out" / f"repro_{args.timerange}.json"
     mf.parent.mkdir(parents=True, exist_ok=True)
+    # P1-D seed 处置：freqtrade backtesting 无 CLI --seed，config 未设 internals.seed；
+    # 已核验策略源码无随机组件（random/np.random 零命中）→ seed 不影响结论，显式说明
+    _seed_note = ("未显式指定（freqtrade backtesting 无 CLI --seed，config 未设 internals.seed）；"
+                  "已核验策略源码无随机组件（random/np.random 零命中），seed 不影响回测结论")
+    # P1-D data hash：repro 基线数据目录（freqtrade 默认 user_data/data/binance，现货）
+    # 无换月机制故无 roll_exclusion_manifest——data hash 不适用，显式说明（fail-closed 要求配 note）
+    _data_note = ("repro 基线数据目录为 freqtrade 默认现货目录（binance），"
+                  "无换月机制故无 roll_exclusion_manifest 文件，data_manifest_sha256 不适用")
     mf.write_text(_json.dumps({
         "strategy": args.strategy, "config": args.config, "timerange": args.timerange,
         "baseline": baseline, "rc": rc, "preflight_status": preflight_status,
         "evidence": collect_evidence(
             PY,
-            ["python", "-m", "freqtrade", "backtesting", "--config", args.config,
-             "--strategy", args.strategy, "--timerange", args.timerange],
+            [cmd],  # P1-D：实际 argv（非占位符）
             args.config,
-            str(REPO / "user_data" / "strategies" / f"{args.strategy}.py"),
+            [str(REPO / "user_data" / "strategies" / f"{args.strategy}.py")],
+            seed_note=_seed_note, data_note=_data_note,
+            expect_strategy_count=1,
         ),
     }, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
     print(f"[repro] manifest: {mf}")

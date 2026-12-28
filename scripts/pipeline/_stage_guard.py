@@ -8,10 +8,16 @@
     + config_sha256 与 receipt.config_path 文件重算一致 + prev 链完整。
   - 各 stage 把 preflight_status 写入 manifest；skipped 报告标红。
 
+龙哥 12-28 裁 guard 残余（小尼第 2 轮复验两条）：
+  ① prev 只验一跳 → while prev 循环核到链首（IETF 全链，broken_at 报告断点；防环）
+  ② receipt 不绑定调用参数 → 最低要求：本次实际传入 --config（argv 提取，
+     缺省回退 default_config）的绝对路径 == receipt.config_path 且重算 SHA 一致，
+     不一致 exit 2（防 receipt 跨配置复用）。
+
 接入方式（各 stage 脚本 main() 开头）：
   from _stage_guard import add_guard_args, stage_receipt_guard
   ...
-  preflight_status = stage_receipt_guard("wf")   # argparse 之前先过校验头
+  preflight_status = stage_receipt_guard("wf", default_config=CFG)   # argparse 之前先过校验头
   ap = argparse.ArgumentParser()
   add_guard_args(ap)
   ...
@@ -42,7 +48,54 @@ def _sha256(path: Path) -> str:
     return h.hexdigest()
 
 
-def stage_receipt_guard(stage_name: str) -> str:
+def _extract_cli_value(argv: list, flag: str) -> str | None:
+    """从 argv 提取 --flag 的值（支持 "--flag V" 与 "--flag=V" 两形态）。"""
+    for i, a in enumerate(argv):
+        if a == flag and i + 1 < len(argv):
+            return argv[i + 1]
+        if a.startswith(flag + "="):
+            return a[len(flag) + 1:]
+    return None
+
+
+def _verify_prev_chain(latest: dict, hops: int = 0, visited: set | None = None) -> int:
+    """① guard 残余修复：prev 逐跳核到链首（IETF 全链），broken_at 报告断点；防环。
+
+    返回链长（跳数）。断链/环/SHA 不一致 → exit 2。
+    """
+    visited = visited if visited is not None else set()
+    prev_name = latest.get("prev_receipt")
+    prev_sha = latest.get("prev_receipt_sha256")
+    if not prev_name:
+        # 链首：无 prev 引用（有 sha 无名视为非法记录，防半截链）
+        if prev_sha:
+            print(f"[guard] 链首 receipt 有 prev_receipt_sha256 但无 prev_receipt "
+                  f"（记录残缺）→ exit 2（broken_at=第{hops}跳记录层）")
+            sys.exit(2)
+        return hops
+    if prev_name in visited:
+        print(f"[guard] prev 链存在环：{prev_name} 重复出现 → exit 2（broken_at=第{hops + 1}跳）")
+        sys.exit(2)
+    visited.add(prev_name)
+    prev_path = PIPELINE_OUT / prev_name
+    if not prev_path.exists():
+        print(f"[guard] prev 链断：{prev_name} 文件缺失 → exit 2（broken_at=第{hops + 1}跳）")
+        sys.exit(2)
+    if not prev_sha:
+        print(f"[guard] prev 链断：{prev_name} 无 SHA 记录 → exit 2（broken_at=第{hops + 1}跳）")
+        sys.exit(2)
+    if _sha256(prev_path) != prev_sha:
+        print(f"[guard] prev 链断：{prev_name} SHA 与链记录不一致 → exit 2（broken_at=第{hops + 1}跳）")
+        sys.exit(2)
+    try:
+        parent = json.loads(prev_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as e:
+        print(f"[guard] prev 链断：{prev_name} 不可读/非法 JSON（{e}）→ exit 2（broken_at=第{hops + 1}跳）")
+        sys.exit(2)
+    return _verify_prev_chain(parent, hops + 1, visited)
+
+
+def stage_receipt_guard(stage_name: str, default_config: str | None = None) -> str:
     """真读最新 preflight receipt 校验；返回 preflight_status（passed/skipped），失败 exit 2。"""
     argv = sys.argv[1:]
     debug = "--debug" in argv
@@ -102,17 +155,28 @@ def stage_receipt_guard(stage_name: str) -> str:
         print(f"[guard] env PIPELINE_CONFIG_SHA256={env_sha[:16]}… ≠ receipt {cfg_sha[:16]}… → exit 2")
         sys.exit(2)
 
-    # ④ prev 链完整（链首可无 prev；有 prev 则文件存在且 SHA 与链记录一致）
-    prev_name = r.get("prev_receipt")
-    prev_sha = r.get("prev_receipt_sha256")
-    if prev_name:
-        prev_path = PIPELINE_OUT / prev_name
-        if not prev_path.exists():
-            print(f"[guard] prev receipt 缺失: {prev_name} → exit 2（链断）")
+    # ④ receipt 绑定调用参数（② guard 残余修复，最低要求）：
+    #    本次实际传入 --config（argv 提取；未传则回退 default_config）必须与
+    #    receipt.config_path 同一文件且重算 SHA 一致——防 receipt 跨配置复用
+    actual_cfg = _extract_cli_value(argv, "--config")
+    if actual_cfg is None and default_config is not None:
+        actual_cfg = default_config
+    if actual_cfg is not None:
+        ap = Path(actual_cfg).resolve()
+        rp = p.resolve()
+        if ap != rp:
+            print(f"[guard] 本次 --config {actual_cfg} ≠ receipt.config_path {cfg_path}"
+                  f" → exit 2（receipt 不绑定本次调用配置）")
             sys.exit(2)
-        if _sha256(prev_path) != prev_sha:
-            print("[guard] prev receipt SHA 与链记录不一致 → exit 2（链断）")
+        if _sha256(ap) != cfg_sha:
+            print(f"[guard] 本次 --config 重算 SHA ≠ receipt config_sha256 → exit 2"
+                  f"（配置内容与 receipt 记录漂移）")
             sys.exit(2)
+
+    # ⑤ prev 全链校验（① guard 残余修复）：逐跳核到链首，broken_at 报告
+    hops = _verify_prev_chain(r)
+    if hops:
+        print(f"[guard] prev 全链校验通过：{hops} 跳至链首")
 
     print(f"[guard] receipt 校验通过: stage={stage_name} status={st} config_sha={cfg_sha[:16]}…")
     return st
