@@ -90,28 +90,35 @@ def check_data_manifest(datadir: str | None) -> tuple[bool, str]:
 def check_metadata_closed(cfg: dict | None) -> tuple[bool, str]:
     """第 4 查（阻塞级·龙哥 12-27 裁，2026-12-28 首核改实数读取）：元数据闭合检查。
 
-    从 --pipeline-config 的 metadata 块读实数（不再硬编码 False）：
-      label_horizon_days + purge_days + embargo_configured 三者齐才放行。
-    判据：label_horizon 已定义（实数）+ purge ≥ label_horizon-1 + 显式 embargo 配置。
-    当前缠论线：label_horizon=17.7 天（P95 实测）但 purge=14 天不足 + embargo 缺失 ⇒ 未闭合。
-    新候选进入流水线前必须闭合本检查项（--pipeline-config 的 metadata 块提供实数依据）。"""
+    单一来源（P1-1 小尼复验 + 龙哥裁「硬闸放行值 == 实跑值」）：purge 只读
+    cfg["wf"]["purge_days"]——wf 注入实跑真正用的字段，不再读 metadata.purge_days
+    （两处分开读=放行值与实跑值可漂移，违反裁示）。
+    判据：label_horizon 已定义（实数）+ purge 为整数 + purge ≥ ceil(label_horizon−1)
+    + 显式 embargo 配置。ceil 口径（小尼复验 P1-1）：基线写的是
+    purge_days >= ceil(label_horizon_p95 − 1)，purge 允许 float 会让 16.7 过线
+    （ceil(17.7−1)=17），必须按 ceil 且整数。
+    当前缠论线：label_horizon=17.7 天（P95 实测）但 purge=14 天不足 + embargo 缺失 ⇒ 未闭合。"""
+    import math
     if not cfg:
-        return False, "第 4 查需 --pipeline-config 提供 metadata 实数块（label_horizon_days/purge_days/embargo_configured）"
+        return False, ("第 4 查需 --pipeline-config 提供 metadata 实数块"
+                       "（label_horizon_days/embargo_configured）与 wf.purge_days（单一来源）")
     md = cfg.get("metadata") or {}
+    wf = cfg.get("wf") or {}
     lh = md.get("label_horizon_days")
-    purge = md.get("purge_days")
+    purge = wf.get("purge_days")
     emb = md.get("embargo_configured")
     if not isinstance(lh, (int, float)):
         return False, f"metadata.label_horizon_days 非实数: {lh!r}（label_horizon 未定义，闭合前置）"
-    if not isinstance(purge, (int, float)):
-        return False, f"metadata.purge_days 非实数: {purge!r}"
-    if purge < lh - 1:
-        return False, (f"元数据未闭合：purge={purge} 天 < label_horizon-1={lh - 1} 天"
+    if not isinstance(purge, int) or isinstance(purge, bool):
+        return False, f"wf.purge_days 非整数: {purge!r}（purge 单一来源=wf 块；必须整数，不允许 float 过线）"
+    need = math.ceil(lh - 1)
+    if purge < need:
+        return False, (f"元数据未闭合：wf.purge_days={purge} < ceil(label_horizon-1)={need} 天"
                        f"（label_horizon={lh} 天 P95 实测）且 embargo_configured={emb}——"
                        f"新候选进入前必须闭合，见 docs/Phase3_首次实跑记录 §2")
     if emb is not True:
         return False, f"元数据未闭合：embargo_configured={emb}（显式 embargo 机制缺失）"
-    return True, f"元数据闭合（label_horizon={lh} 天 + purge={purge} ≥ {lh - 1} + embargo 已配置）"
+    return True, f"元数据闭合（label_horizon={lh} 天 + wf.purge_days={purge} ≥ {need} + embargo 已配置）"
 
 
 def preflight(datadir: str | None = None, cfg: dict | None = None) -> tuple[int, list]:

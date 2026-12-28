@@ -65,35 +65,43 @@ def compare(zip_path: Path, strategy: str, baseline: dict) -> int:
     print(f"[repro] 基准: {baseline['trades']} 笔 / {baseline['pct']}% / 胜率 {baseline['winrate']}%")
     print(f"[repro] 比对: 笔数 {'PASS' if ok_t else 'FAIL'} / pct {'PASS' if ok_p else 'FAIL'} / 胜率 {'PASS' if ok_w else 'FAIL'}")
 
-    # B-09 trade-level 校验（码哥 P2）：汇总三项全等 ≠ 明细一致——加明细层自洽校验
-    # ①明细逐笔结构完整 ②Σprofit_abs 与 profit_total_abs 自洽 ③profit_abs 无 NaN
+    # B-09 trade-level 校验（码哥 P2，小尼 P2-1 补全）：汇总三项全等 ≠ 明细一致
+    # ①明细全量字段完整（非前 5 笔抽查）②先判 NaN 再算 Σ ③Σprofit_abs 与
+    # profit_total_abs 自洽 ④trades 非 list（摘要形态）fail-closed 不 skip
+    import math
     ok_trade = True
-    if isinstance(trades, list) and trades:
+    if not isinstance(trades, list):
+        print(f"[repro] trade-level ❌ trades 非明细列表（type={type(trades).__name__}）"
+              f"——无法逐笔校验，fail-closed → FAIL")
+        ok_trade = False
+    elif not trades:
+        print("[repro] trade-level ❌ 明细为空列表（0 笔）→ FAIL")
+        ok_trade = False
+    else:
         required = ("pair", "open_date", "profit_abs", "profit_ratio", "is_short")
-        miss = [k for t in trades[:5] for k in required if k not in t]
+        miss = sorted({k for t in trades for k in required if k not in t})
         if miss:
-            print(f"[repro] trade-level ❌ 明细缺字段: {sorted(set(miss))}（前 5 笔抽查）")
+            print(f"[repro] trade-level ❌ 明细缺字段: {miss}（全量 {len(trades)} 笔扫描）")
             ok_trade = False
         elif len(trades) != baseline["trades"]:
             print(f"[repro] trade-level ❌ 明细笔数 {len(trades)} ≠ 基准 {baseline['trades']}")
             ok_trade = False
         else:
-            import math
-            tot = sum(t["profit_abs"] for t in trades)
-            drift = abs(tot - s["profit_total_abs"])
+            # 先判 NaN（NaN 会污染 Σ，NaN 与任何数比较均 False，必须先排除）
             nan_cnt = sum(1 for t in trades if math.isnan(float(t["profit_abs"])))
-            if drift > 1e-6:
-                print(f"[repro] trade-level ❌ Σprofit_abs {tot:.6f} ≠ profit_total_abs "
-                      f"{s['profit_total_abs']:.6f}（差 {drift:.2e} > 1e-6，明细与汇总不自洽）")
-                ok_trade = False
             if nan_cnt:
-                print(f"[repro] trade-level ❌ profit_abs NaN {nan_cnt} 笔")
+                print(f"[repro] trade-level ❌ profit_abs NaN {nan_cnt} 笔 → FAIL")
                 ok_trade = False
-            if ok_trade:
-                print(f"[repro] trade-level ✅ {len(trades)} 笔明细：字段完整 + "
-                      f"Σprofit_abs 自洽（漂移 {drift:.2e}）+ 零 NaN")
-    else:
-        print("[repro] trade-level ⚠️ 无逐笔明细（trades 非列表），跳过明细校验")
+            else:
+                tot = sum(t["profit_abs"] for t in trades)
+                drift = abs(tot - s["profit_total_abs"])
+                if drift > 1e-6:
+                    print(f"[repro] trade-level ❌ Σprofit_abs {tot:.6f} ≠ profit_total_abs "
+                          f"{s['profit_total_abs']:.6f}（差 {drift:.2e} > 1e-6，明细与汇总不自洽）")
+                    ok_trade = False
+                else:
+                    print(f"[repro] trade-level ✅ {len(trades)} 笔明细：全量字段完整 + "
+                          f"零 NaN + Σprofit_abs 自洽（漂移 {drift:.2e}）")
 
     if ok_t and ok_p and ok_w and ok_trade:
         print("[repro] 基线复现 PASS——流水线第 0 层可信")
@@ -103,8 +111,8 @@ def compare(zip_path: Path, strategy: str, baseline: dict) -> int:
 
 
 def main() -> int:
-    # A4 stage 校验头（fail-closed）：绕过 preflight 直跑 → exit 2
-    stage_receipt_guard()
+    # A4 stage 校验头（fail-closed 真读 receipt）：缺 passed receipt 即拒绝，绕过 preflight 直跑 → exit 2
+    preflight_status = stage_receipt_guard("repro")
     ap = argparse.ArgumentParser()
     add_guard_args(ap)
     ap.add_argument("--config", default=str(CFG), help="repro 回测配置（缺省=原硬编码值）")
@@ -117,6 +125,8 @@ def main() -> int:
 
     baseline = {"trades": args.baseline_trades, "pct": args.baseline_pct,
                 "winrate": args.baseline_winrate}
+    if preflight_status != "passed":
+        print(f"\033[91m[⚠️ 标红] preflight={preflight_status}——本阶段结果不构成准入验证凭据\033[0m")
     z = run_backtest(args.config, args.strategy, args.timerange)
     return compare(z, args.strategy, baseline)
 

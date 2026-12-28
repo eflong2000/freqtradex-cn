@@ -87,8 +87,8 @@ def run_fold(strategy: str, datadir: Path, config: Path, fold_start: datetime,
 
 
 def main() -> int:
-    # A4 stage 校验头（fail-closed）：pipeline_run 注入三变量校验，绕过 preflight 直跑 → exit 2
-    stage_receipt_guard()
+    # A4 stage 校验头（fail-closed 真读 receipt）：缺 passed receipt 即拒绝，绕过 preflight 直跑 → exit 2
+    preflight_status = stage_receipt_guard("wf")
     ap = argparse.ArgumentParser()
     add_guard_args(ap)
     ap.add_argument("--strategy", required=True)
@@ -104,6 +104,8 @@ def main() -> int:
 
     start = datetime.strptime(args.start, "%Y%m%d")
     end = datetime.strptime(args.end, "%Y%m%d")
+    if preflight_status != "passed":
+        print(f"\033[91m[⚠️ 标红] preflight={preflight_status}——本阶段结果不构成准入验证凭据\033[0m")
     folds = []
     cur = start
     while cur < end:
@@ -191,9 +193,11 @@ def main() -> int:
     mf.write_text(json.dumps({
         "strategy": args.strategy, "datadir": args.datadir, "folds": len(results),
         "purge_days": args.purge_days, "warmup_days": args.warmup_days,
+        "preflight_status": preflight_status,
         "per_fold": results,
         "summary": {"mean": float(pcts.mean()), "median": float(np.median(pcts)),
-                    "pos_ratio": float(pos), "std": float(pcts.std(ddof=1)),
+                    "pos_ratio": float(pos),
+                    "std": float(pcts.std(ddof=1)) if len(pcts) >= 2 else None,
                     "spread": float(pcts.max() - pcts.min()),
                     "min": float(pcts.min()), "max": float(pcts.max())},
     }, ensure_ascii=False, indent=2, default=str), encoding="utf-8")

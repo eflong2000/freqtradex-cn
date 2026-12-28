@@ -89,8 +89,8 @@ def buy_hold(datadir: str, timerange: str) -> dict:
 
 
 def main() -> int:
-    # A4 stage 校验头（fail-closed）：绕过 preflight 直跑 → exit 2
-    stage_receipt_guard()
+    # A4 stage 校验头（fail-closed 真读 receipt）：缺 passed receipt 即拒绝，绕过 preflight 直跑 → exit 2
+    preflight_status = stage_receipt_guard("shadow")
     ap = argparse.ArgumentParser()
     add_guard_args(ap)
     ap.add_argument("--datadir", required=True)
@@ -130,8 +130,11 @@ def main() -> int:
 
     mf = REPO / "user_data" / "pipeline_out" / f"shadow_{args.timerange}.json"
     mf.parent.mkdir(parents=True, exist_ok=True)
-    mf.write_text(json.dumps({"results": results, "buy_hold": bh, "unstable": unstable},
+    mf.write_text(json.dumps({"results": results, "buy_hold": bh, "unstable": unstable,
+                              "preflight_status": preflight_status},
                              ensure_ascii=False, indent=2, default=str), encoding="utf-8")
+    if preflight_status != "passed":
+        print(f"\033[91m[⚠️ 标红] preflight={preflight_status}——本阶段结果不构成准入验证凭据\033[0m")
     print(f"[shadow] manifest: {mf}")
     return 0
 

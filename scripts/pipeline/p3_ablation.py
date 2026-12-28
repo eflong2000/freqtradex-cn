@@ -98,8 +98,8 @@ def run_backtest(strategy: str, datadir: str, config: str, timerange: str) -> di
 
 
 def main() -> int:
-    # A4 stage 校验头（fail-closed）：绕过 preflight 直跑 → exit 2
-    stage_receipt_guard()
+    # A4 stage 校验头（fail-closed 真读 receipt）：缺 passed receipt 即拒绝，绕过 preflight 直跑 → exit 2
+    preflight_status = stage_receipt_guard("ablation")
     ap = argparse.ArgumentParser()
     add_guard_args(ap)
     ap.add_argument("--datadir", required=True)
@@ -183,7 +183,10 @@ def main() -> int:
         "trades": 141, "n_long": 0,
         "note": "2026-12-27 旧 ml_gate 无效档（enable_ml_gate 未开致 0 多头，P0-1）已作废，数字不再引用",
     }
+    manifest_results["preflight_status"] = preflight_status
     mf.write_text(json.dumps(manifest_results, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
+    if preflight_status != "passed":
+        print(f"\033[91m[⚠️ 标红] preflight={preflight_status}——本阶段结果不构成准入验证凭据\033[0m")
     print(f"[ablation] manifest: {mf}")
     return 0
 

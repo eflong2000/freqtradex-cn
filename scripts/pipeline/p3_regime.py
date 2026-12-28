@@ -47,13 +47,15 @@ def bucket_stats(name: str, buckets: dict) -> None:
 
 
 def main() -> int:
-    # A4 stage 校验头（fail-closed）：绕过 preflight 直跑 → exit 2
-    stage_receipt_guard()
+    # A4 stage 校验头（fail-closed 真读 receipt）：缺 passed receipt 即拒绝，绕过 preflight 直跑 → exit 2
+    preflight_status = stage_receipt_guard("regime")
     ap = argparse.ArgumentParser()
     add_guard_args(ap)
     ap.add_argument("--zip", required=True)
     args = ap.parse_args()
 
+    if preflight_status != "passed":
+        print(f"\033[91m[⚠️ 标红] preflight={preflight_status}——本阶段结果不构成准入验证凭据\033[0m")
     strat, trades = load_trades(args.zip)
     if not trades:
         print("[regime] zip 无 trades 明细，终止")

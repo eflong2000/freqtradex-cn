@@ -27,7 +27,6 @@
   "metadata": {
     "limit_pct_source": "现行规则表（经验值，未经交易所官网逐品种核验）",
     "label_horizon_days": 17.7,
-    "purge_days": 14,
     "embargo_configured": false
   }
 }

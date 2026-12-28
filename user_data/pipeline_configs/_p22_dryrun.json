@@ -1,0 +1,32 @@
+{
+  "_comment": "P2-2 passed receipt 入档用临时配置（验证后删除）：metadata 闭合（purge=17≥ceil(16.7)、embargo=true）+ wf 短窗口单折，使第 4 查真实 PASS。",
+  "strategy": "ChanSmartMoneyStrategyCN",
+  "datadir": "user_data/data/zw24",
+  "timerange": "20261201-20261225",
+  "repro": {
+    "strategy": "ChanSmartMoneyStrategy",
+    "config": "user_data/configs/config_binance_repro.json",
+    "timerange": "20240301-20260920",
+    "baseline": {"trades": 205, "pct": 78.78, "winrate": 55.6}
+  },
+  "repro_baseline": {"trades": 205, "pct": 78.78, "winrate": 55.6},
+  "preflight": {
+    "killzone_neutralized": true,
+    "zone_sensitivity_closed": true,
+    "data_manifest": true,
+    "strategy_sha_frozen": false
+  },
+  "ablation": {
+    "config": "user_data/configs/config_futures_cn.json",
+    "presets": ["base", "no_smc"]
+  },
+  "shadow": {
+    "config": "user_data/configs/config_futures_cn.json"
+  },
+  "wf": {"start": "20261201", "end": "20261225", "fold_months": 6, "purge_days": 17, "warmup_days": 90, "config": "user_data/configs/config_futures_cn.json"},
+  "metadata": {
+    "limit_pct_source": "P2-2 passed receipt 临时验证",
+    "label_horizon_days": 17.7,
+    "embargo_configured": true
+  }
+}
