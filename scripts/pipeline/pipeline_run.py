@@ -196,27 +196,15 @@ def finalize_receipt(receipt: Path | None, stage_rc: int) -> None:
     print(f"[receipt] {receipt}")
 
 
-def run_stage(stage: str, args) -> int:
-    stages = {
-        "repro": "p3_repro",
-        "wf": "p3_wf",
-        "ablation": "p3_ablation",
-        "shadow": "p3_shadow",
-        "regime": "p3_regime",
-    }
-    mod = stages.get(stage)
-    if not mod:
-        print(f"[error] 未知阶段 {stage}，可选: {list(stages)}")
-        return 1
-    script = Path(__file__).parent / f"{mod}.py"
-    if not script.exists():
-        print(f"[error] 阶段脚本未实现: {script.name}")
-        return 1
-    extra = args.pass_args or []
-    cfg = getattr(args, "_cfg", None)
-    # 阶段参数注入（A1 repro / A3 wf+ablation+shadow · 2026-12-28）：
-    # 从 pipeline 配置对应块补缺省参数，CLI 显式（pass_args）优先——显式优于隐式，
-    # 不破坏调试能力。datadir 全局逻辑在下方统一处理。
+def build_stage_extra(stage: str, cfg: dict | None, pass_args: list[str] | None,
+                      datadir: str | None = None, debug: bool = False) -> list[str]:
+    """阶段参数组装（A1 repro / A3 wf+ablation+shadow · 2026-12-28）——C 批抽纯函数可持久测试。
+
+    规则：CLI 显式（pass_args）优先，pipeline 配置对应块补缺省——显式优于隐式，
+    不破坏调试能力。datadir/debug 全局注入在最前（subprocess argv 顺序）。
+    """
+    extra = list(pass_args or [])
+
     def _inject(flag: str, value) -> None:
         """flag 未被显式给出（--flag 或 --flag=x）时注入 --flag=value。"""
         if flag in extra or any(a.startswith(flag + "=") for a in extra):
@@ -235,7 +223,6 @@ def run_stage(stage: str, args) -> int:
                               ("--baseline-winrate", "winrate")):
                 if key in bl:
                     _inject(flag, bl[key])
-            print("[info] repro 参数从 pipeline 配置 repro 块注入（显式参数优先）")
         elif stage == "wf" and cfg.get("wf"):
             wf = cfg["wf"]
             if cfg.get("strategy"):
@@ -245,7 +232,6 @@ def run_stage(stage: str, args) -> int:
                               ("--purge-days", "purge_days"), ("--warmup-days", "warmup_days")):
                 if key in wf:
                     _inject(flag, wf[key])
-            print("[info] wf 参数从 pipeline 配置 wf 块注入（显式参数优先）")
         elif stage == "ablation" and cfg.get("ablation"):
             abl = cfg["ablation"]
             for flag, key in (("--config", "config"),):
@@ -257,7 +243,6 @@ def run_stage(stage: str, args) -> int:
                 # nargs="+" 参数不能合并成单个 --presets=x（argparse 会把含空格字符串当单值），拆开注入
                 if "--presets" not in extra:
                     extra.extend(["--presets"] + [str(p) for p in abl["presets"]])
-            print("[info] ablation 参数从 pipeline 配置 ablation 块注入（显式参数优先）")
         elif stage == "shadow" and cfg.get("shadow"):
             sh = cfg["shadow"]
             for flag, key in (("--config", "config"),):
@@ -265,14 +250,34 @@ def run_stage(stage: str, args) -> int:
                     _inject(flag, sh[key])
             if cfg.get("timerange"):
                 _inject("--timerange", cfg["timerange"])
-            print("[info] shadow 参数从 pipeline 配置 shadow 块注入（显式参数优先）")
         # regime 无配置注入分支（有意）：--zip 是上一阶段产物路径，产物非配置项，保持 CLI
         # （方案 §5 边界自认；B-08 复核确认不在 A 范围）
-    if args.datadir and "--datadir" not in extra:
-        extra = ["--datadir", args.datadir] + list(extra)
+    if datadir and "--datadir" not in extra:
+        extra = ["--datadir", datadir] + list(extra)
     # A4：pipeline_run --debug 透传给 stage（stage 校验头的 --no-receipt-check 依赖它）
-    if getattr(args, "debug", False) and "--debug" not in extra:
+    if debug and "--debug" not in extra:
         extra = ["--debug"] + list(extra)
+    return extra
+
+
+def run_stage(stage: str, args) -> int:
+    stages = {
+        "repro": "p3_repro",
+        "wf": "p3_wf",
+        "ablation": "p3_ablation",
+        "shadow": "p3_shadow",
+        "regime": "p3_regime",
+    }
+    mod = stages.get(stage)
+    if not mod:
+        print(f"[error] 未知阶段 {stage}，可选: {list(stages)}")
+        return 1
+    script = Path(__file__).parent / f"{mod}.py"
+    if not script.exists():
+        print(f"[error] 阶段脚本未实现: {script.name}")
+        return 1
+    extra = build_stage_extra(stage, getattr(args, "_cfg", None), args.pass_args,
+                              datadir=args.datadir, debug=getattr(args, "debug", False))
     py = REPO / ".venv" / "Scripts" / "python.exe"
     return subprocess.call([str(py), str(script)] + list(extra))
 

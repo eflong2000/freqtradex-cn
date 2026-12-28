@@ -36,6 +36,7 @@ from _stage_guard import add_guard_args, stage_receipt_guard  # noqa: E402
 from _evidence import collect as collect_evidence  # noqa: E402
 from _readback import verify_timerange_readback  # noqa: E402
 from _backtest_run import make_run_prefix, locate_zip, backtest_dir_arg  # noqa: E402
+from _bootstrap import block_bootstrap_means, is_degraded  # noqa: E402
 
 WARMUP_DAYS = 90   # 策略预热（缠论分型/中枢形成需要上下文）
 PURGE_DAYS = 14    # purge gap：折窗起点前的隔离带（标签边界泄漏防护）
@@ -151,7 +152,7 @@ def main() -> int:
     if len(pcts) >= 2 and pcts.std(ddof=1) > abs(pcts.mean()):
         print("  ⚠️ 折间 std > |均值|：均值不具代表性，以 per-fold 分布为准")
 
-    # bootstrap 块长敏感性（4/8/16 折块，块内保持时序依赖）
+    # bootstrap 块长敏感性（4/8/16 折块，块内保持时序依赖）——退化断言抽纯函数（C 批，可持久测试）
     rng = np.random.default_rng(42)
     n = len(pcts)
     if n >= 4:
@@ -159,14 +160,8 @@ def main() -> int:
         for blk in (4, 8, 16):
             if blk > n:
                 continue
-            means = []
-            for _ in range(2000):
-                n_blk = int(np.ceil(n / blk))
-                idx = np.concatenate([rng.integers(0, n - blk + 1, n_blk)[:, None]
-                                      + np.arange(blk)[None, :]]).ravel()[:n]
-                means.append(pcts[idx].mean())
-            uniq_blk = len(set(round(float(v), 6) for v in means))
-            if uniq_blk == 1:
+            means = block_bootstrap_means(pcts, blk, rng)
+            if is_degraded(means):
                 print(f"\n[wf] ❌ bootstrap 退化自检失败：块长{blk} 重采样唯一值=1"
                       f"（数据无变异的退化形态，CI=点估计）→ exit 2（龙哥 12-27 裁示硬要求）")
                 return 2
@@ -181,14 +176,8 @@ def main() -> int:
         for label, seg in (("前8折", pcts[:8]), ("后4折", pcts[8:])):
             m = len(seg)
             blk = 4 if m >= 8 else 2   # 后4折 n=4：块长 2（信息量极低，区间仅探索性）
-            seg_means = []
-            for _ in range(2000):
-                n_blk = int(np.ceil(m / blk))
-                idx = np.concatenate([rng.integers(0, m - blk + 1, n_blk)[:, None]
-                                      + np.arange(blk)[None, :]]).ravel()[:m]
-                seg_means.append(seg[idx].mean())
-            uniq = len(set(round(float(v), 6) for v in seg_means))
-            if uniq == 1:
+            seg_means = block_bootstrap_means(seg, blk, rng)
+            if is_degraded(seg_means):
                 print(f"\n[wf] ❌ bootstrap 退化自检失败：{label} 重采样唯一值=1（CI=点估计，"
                       f"块长≥段长或数据无变异的退化形态）→ exit 2（龙哥 12-27 裁示硬要求）")
                 return 2
