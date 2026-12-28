@@ -301,8 +301,16 @@ def resolve_stage_cfg(stage: str, cfg: dict | None, pass_args: list[str] | None,
     返回 None 仅当无任何配置可绑定（如 cfg=None 且 stage 无 --config）。
     """
     extra = build_stage_extra(stage, cfg, pass_args)
-    sc = next((a[len("--config="):] for a in extra
-               if a.startswith("--config=")), None)
+    # 两 token 形态兼容（小尼第 6 轮 P2-a′）："--config V" 与 "--config=V" 同逻辑提取
+    # （与 _stage_guard._extract_cli_value 同款；仅此一处需要，不跨模块耦合）
+    sc = None
+    for i, a in enumerate(extra):
+        if a == "--config" and i + 1 < len(extra):
+            sc = extra[i + 1]
+            break
+        if a.startswith("--config="):
+            sc = a[len("--config="):]
+            break
     if sc:
         sp = Path(sc)
         return (sp if sp.is_absolute() else (REPO / sp)).resolve()

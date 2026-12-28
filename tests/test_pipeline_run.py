@@ -193,6 +193,34 @@ class TestIntegrationChain(unittest.TestCase):
             st = _stage_guard.stage_receipt_guard("wf")
         self.assertEqual(st, "skipped")
 
+    def test_P2aprime_两token形态_覆盖被记录_放行(self):
+        # 小尼第 6 轮 P2-a′：两 token 形态（"--config V" 空格）显式覆盖必须被
+        # receipt 记录——resolve_stage_cfg 与 _extract_cli_value 同逻辑双形态提取
+        fxt = Path(__file__).resolve().parent / "fixtures"
+        pipe_cfg = fxt / "_p22_dryrun.json"
+        cfg = json.loads(pipe_cfg.read_text(encoding="utf-8"))
+        explicit = "user_data/configs/config_binance_repro.json"
+        sc = pipeline_run.resolve_stage_cfg("wf", cfg, ["--config", explicit], pipe_cfg)
+        self.assertEqual(sc, (pipeline_run.REPO / explicit).resolve())
+        pipeline_run.write_receipt("wf", "passed", [], cfg_path=pipe_cfg, stage_cfg_path=sc)
+        with mock.patch.object(sys, "argv", ["p3_wf.py", "--config", explicit]):
+            st = _stage_guard.stage_receipt_guard("wf")
+        self.assertEqual(st, "passed")
+
+    def test_P2aprime_两token形态_换配置仍必炸(self):
+        # 两 token 形态换别的 cfg → guard 仍 exit 2（绑定不松）
+        fxt = Path(__file__).resolve().parent / "fixtures"
+        pipe_cfg = fxt / "_p22_dryrun.json"
+        cfg = json.loads(pipe_cfg.read_text(encoding="utf-8"))
+        explicit = "user_data/configs/config_binance_repro.json"
+        sc = pipeline_run.resolve_stage_cfg("wf", cfg, ["--config", explicit], pipe_cfg)
+        pipeline_run.write_receipt("wf", "passed", [], cfg_path=pipe_cfg, stage_cfg_path=sc)
+        with mock.patch.object(sys, "argv", ["p3_wf.py", "--config",
+                                             "user_data/configs/other.json"]):
+            with self.assertRaises(SystemExit) as cm:
+                _stage_guard.stage_receipt_guard("wf")
+        self.assertEqual(cm.exception.code, 2)
+
 
 if __name__ == "__main__":
     unittest.main()
