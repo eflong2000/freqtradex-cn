@@ -27,24 +27,27 @@ PY = REPO / ".venv" / "Scripts" / "python.exe"
 GEN_DIR = REPO / "user_data" / "_gen_strategies"
 
 from p3_ablation import gen_variant  # noqa: E402  复用白名单+变体生成（同消融口径）
+from _backtest_run import make_run_prefix, locate_zip, backtest_dir_arg  # noqa: E402
 
 
 def run_backtest_export(strategy: str, datadir: str, config: str, timerange: str) -> dict:
     """回测并导出逐笔明细（含空头逐笔关键字段，供逐位比对）。"""
+    # B-09 剩余项同族修复：旧 mtime 取最新 zip 尾巴 → 每 run 唯一前缀定位恰 1 zip
+    prefix = make_run_prefix("enter_short")
     r = subprocess.run(
         [str(PY), "-m", "freqtrade", "backtesting",
          "--config", config, "--strategy", strategy,
          "--strategy-path", str(GEN_DIR),
          "--timerange", timerange, "--cache", "none",
          "--timeframe", "1h", "--timeframe-detail", "5m",
-         "--datadir", datadir],
+         "--datadir", datadir,
+         "--backtest-directory", backtest_dir_arg(prefix)],
         cwd=REPO, capture_output=True, text=True, timeout=7200,
     )
     if r.returncode != 0:
         raise RuntimeError(f"回测失败 {strategy}: {r.stderr[-800:]}")
-    zips = sorted((REPO / "user_data" / "backtest_results").glob("backtest-result-*.zip"),
-                  key=lambda p: p.stat().st_mtime)
-    with zipfile.ZipFile(zips[-1]) as z:
+    out_zip = locate_zip(prefix)
+    with zipfile.ZipFile(out_zip) as z:
         jf = [n for n in z.namelist() if n.endswith(".json")][0]
         d = json.loads(z.read(jf))
     s = d["strategy"][strategy]

@@ -18,3 +18,6 @@ user_data/strategies/ChanAblation_*.py
 user_data/strategies/ChanShadow_*.py
 user_data/_gen_strategies/
 user_data/_export_signals/
+
+# freqtrade 回测状态文件（每次回测覆盖写，非项目产物）
+.last_result.json

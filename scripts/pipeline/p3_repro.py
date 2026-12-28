@@ -28,6 +28,7 @@ from _stage_guard import add_guard_args, stage_receipt_guard  # noqa: E402
 from _evidence import collect as collect_evidence  # noqa: E402
 from _readback import verify_timerange_readback  # noqa: E402
 from _trade_checks import check_trade_level  # noqa: E402
+from _backtest_run import make_run_prefix, locate_zip, backtest_dir_arg  # noqa: E402
 # 缺省值 = 原硬编码（A1 前版本逐位一致），显式参数/配置可覆盖
 CFG = REPO / "user_data" / "configs" / "config_binance_repro.json"
 STRATEGY = "ChanSmartMoneyStrategy"
@@ -37,13 +38,14 @@ BASELINE = {"trades": 205, "pct": 78.78, "winrate": 55.6}
 
 def run_backtest(config: str, strategy: str, timerange: str) -> tuple[Path, list]:
     """返回 (产物 zip, 实际 argv)——P1-D：command 记实际 argv（非占位符）。"""
-    # P1-3/B-09 去 mtime：before/after diff 定位本次产物（--export-filename 不控制主 zip 名）
-    bt_dir = REPO / "user_data" / "backtest_results"
-    before = {p.name for p in bt_dir.glob("backtest-result-*.zip")}
+    # B-09 剩余项：每 run 唯一产物前缀（--backtest-directory 实测=文件名前缀非子目录），
+    # 前缀定位恰 1 zip = 旧 zip 拒读结构化实现（替代 before/after 集合差时序假设）
+    prefix = make_run_prefix("repro")
     cmd = [str(PY), "-m", "freqtrade", "backtesting",
            "--config", config, "--strategy", strategy,
            "--timerange", timerange, "--cache", "none",
-           "--timeframe", "1h", "--timeframe-detail", "5m"]
+           "--timeframe", "1h", "--timeframe-detail", "5m",
+           "--backtest-directory", backtest_dir_arg(prefix)]
     print(f"[repro] 跑基线回测: strategy={strategy} timerange={timerange} config={Path(config).name}")
     r = subprocess.run(cmd, cwd=REPO, capture_output=True, text=True, timeout=3600)
     if r.returncode != 0:
@@ -51,12 +53,7 @@ def run_backtest(config: str, strategy: str, timerange: str) -> tuple[Path, list
         print(r.stdout[-2000:])
         print(r.stderr[-2000:])
         sys.exit(1)
-    after = {p.name for p in bt_dir.glob("backtest-result-*.zip")}
-    new = after - before
-    if len(new) != 1:
-        print(f"[repro] 本次回测产物定位失败：新增 {len(new)} 个 zip（期望恰 1）")
-        sys.exit(1)
-    return bt_dir / new.pop(), cmd
+    return locate_zip(prefix), cmd
 
 
 def compare(zip_path: Path, strategy: str, timerange: str, baseline: dict) -> int:

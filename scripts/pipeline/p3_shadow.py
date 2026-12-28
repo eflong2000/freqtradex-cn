@@ -27,6 +27,7 @@ PY = REPO / ".venv" / "Scripts" / "python.exe"
 from _stage_guard import add_guard_args, stage_receipt_guard  # noqa: E402
 from _evidence import collect as collect_evidence  # noqa: E402
 from _readback import verify_timerange_readback  # noqa: E402
+from _backtest_run import make_run_prefix, locate_zip, backtest_dir_arg  # noqa: E402
 # 变体生成目录独立于生产策略目录（码哥 P2-3）
 GEN_DIR = REPO / "user_data" / "_gen_strategies"
 MASK = {"BTC/USDT:USDT": "AU", "ETH/USDT:USDT": "AG", "SOL/USDT:USDT": "JM",
@@ -48,23 +49,20 @@ def run_threshold(score: int, datadir: str, config: str, timerange: str) -> tupl
         "class " + cls + "(ChanAblationCN):\n"
         "    smc_score_required = " + str(score) + "\n",
         encoding="utf-8")
-    # P1-3/B-09 去 mtime：before/after diff 定位本次产物（--export-filename 不控制主 zip 名）
-    bt_dir = REPO / "user_data" / "backtest_results"
-    before = {p.name for p in bt_dir.glob("backtest-result-*.zip")}
+    # B-09 剩余项：每 run 唯一产物前缀（--backtest-directory 实测=文件名前缀非子目录），
+    # 前缀定位恰 1 zip = 旧 zip 拒读结构化实现（替代 before/after 集合差时序假设）
+    prefix = make_run_prefix("shadow")
     cmd = [str(PY), "-m", "freqtrade", "backtesting",
            "--config", config, "--strategy", cls,
            "--strategy-path", str(GEN_DIR),
            "--timerange", timerange, "--cache", "none",
            "--timeframe", "1h", "--timeframe-detail", "5m",
-           "--datadir", datadir]
+           "--datadir", datadir,
+           "--backtest-directory", backtest_dir_arg(prefix)]
     r = subprocess.run(cmd, cwd=REPO, capture_output=True, text=True, timeout=7200)
     if r.returncode != 0:
         raise RuntimeError(f"回测失败 {cls}: {r.stderr[-800:]}")
-    after = {p.name for p in bt_dir.glob("backtest-result-*.zip")}
-    new = after - before
-    if len(new) != 1:
-        raise RuntimeError(f"本次回测产物定位失败：新增 {len(new)} 个 zip（期望恰 1）")
-    out_zip = bt_dir / new.pop()
+    out_zip = locate_zip(prefix)
     with zipfile.ZipFile(out_zip) as z:
         jf = [n for n in z.namelist() if n.endswith(".json")][0]
         d = json.loads(z.read(jf))
