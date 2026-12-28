@@ -66,9 +66,10 @@
 
 - preflight 通过时 receipt 追加：`config_sha256`（pipeline 配置文件的字节 SHA256，
   按 9-19 铁律用二进制读，不用文本模式）+ `config_path`。
-- stage 脚本（wf/ablation/shadow/repro）启动时读 receipt（PIPELINE_PREFLIGHT
-  环境变量 + 最新 receipt 文件），校验 config_sha256 == 实际使用配置的 SHA256；
-  不一致 exit 2。regime 的 zip 校验暂不接（产物链，B 项）。
+- stage 脚本（wf/ablation/shadow/repro）启动时读最新 receipt 文件为权威凭据
+  （PIPELINE_PREFLIGHT env 不再参与放行——实测无 env 也能 passed；env 仅
+  PIPELINE_CONFIG_SHA256 作交叉验证，若设），校验 config_sha256 == 实际使用配置的
+  SHA256；不一致 exit 2。regime 的 zip 校验暂不接（产物链，B 项）。
 - 跳过（--skip-preflight --debug）时 receipt 无 config_sha256 → stage 校验自动
   要求显式 `--no-receipt-check`（仅 --debug 下可用，同 skip 纪律）——否则 stage
   拒绝跑。保证「跳过也有显式痕迹」。
