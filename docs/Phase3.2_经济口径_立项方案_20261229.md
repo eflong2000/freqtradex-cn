@@ -48,7 +48,12 @@ zw24 覆盖品种官方合约规格：乘数、最小变动价位、手续费（
 
 ## 2. 立即启动（今日）
 
-- S1 品种规格表启动：zw24 品种清单确认 + 规格字段源确认（不跑数，先钉源）
+- ✅ S1 品种清单确认（2026-12-29 实读）：zw24 = 10 品种 pair 伪装映射
+  （config_futures_cn.json + p3_shadow.MASK 双源一致）：
+  AU→BTC / AG→ETH / JM→SOL / SC→BNB / M→XRP / MA→DOGE / TA→ADA /
+  RB→AVAX / SA→LINK / RU→LTC（真名对照 docs/pair_mask.md）
+- S1 规格字段源确认（下一步）：10 品种的乘数/tick/手续费/保证金/涨跌停字段源钉死
+  （交易所官网 + CTP 参数 + 天勤 contract；与 WH6、小克 dp 线参数交叉对照）
 - 方案报龙哥 + 分步排期
 
 ## 3. 与签发边界的关系
