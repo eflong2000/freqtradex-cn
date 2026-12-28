@@ -290,6 +290,27 @@ def run_stage(stage: str, args) -> int:
     return subprocess.call([str(py), str(script)] + list(extra))
 
 
+def resolve_stage_cfg(stage: str, cfg: dict | None, pass_args: list[str] | None,
+                      cfg_path: Path | None) -> Path | None:
+    """本 stage 实际生效配置的绝对路径（receipt stage_config 记录对象）。
+
+    阻断 1 修复（小尼第 4 轮）+ P2-a/b/c 修正（小尼第 5 轮）：
+    - 用 pass_args（实际生效 extra——P2-a：显式 --config 覆盖必须被记录，否则 guard 误杀）
+    - regime 无独立回测配置（--zip 产物路径，方案 §5 边界）——绑定对象=pipeline
+      配置本身（P2-c：regime 唯一有的配置）
+    返回 None 仅当无任何配置可绑定（如 cfg=None 且 stage 无 --config）。
+    """
+    extra = build_stage_extra(stage, cfg, pass_args)
+    sc = next((a[len("--config="):] for a in extra
+               if a.startswith("--config=")), None)
+    if sc:
+        sp = Path(sc)
+        return (sp if sp.is_absolute() else (REPO / sp)).resolve()
+    if stage == "regime" and cfg_path is not None:
+        return cfg_path.resolve()
+    return None
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--stage", required=True, help="repro|wf|ablation|shadow|regime")
@@ -314,6 +335,9 @@ def main() -> int:
         args.datadir = cfg["datadir"]
         print(f"[info] --datadir 从 --pipeline-config 读取: {args.datadir}")
 
+    # 阻断 1 修复（小尼第 4 轮）+ P2-a/b/c 修正（小尼第 5 轮）：
+    # receipt 增记本 stage 实际生效配置（resolve_stage_cfg）——guard 绑定校验的对象，
+    # 不是 pipeline 配置本身（config_path）。passed 与 skipped 分支同记（P2-b）。
     if not args.skip_preflight:
         rc, checks = preflight(args.datadir, cfg)
         if rc != 0:
@@ -322,23 +346,16 @@ def main() -> int:
             print(f"[receipt] {receipt}")
             return rc
         os.environ["PIPELINE_PREFLIGHT"] = "passed"
-        # 阻断 1 修复（小尼第 4 轮）：receipt 增记本 stage 实际回测配置（build_stage_extra
-        # 纯配置注入解析 --config，REPO 化绝对路径）——guard 绑定校验的对象，不是
-        # pipeline 配置本身（config_path）
-        stage_extra = build_stage_extra(args.stage, cfg, [])
-        stage_cfg = next((a[len("--config="):] for a in stage_extra
-                          if a.startswith("--config=")), None)
-        stage_cfg_abs = None
-        if stage_cfg:
-            sp = Path(stage_cfg)
-            stage_cfg_abs = (sp if sp.is_absolute() else (REPO / sp)).resolve()
         receipt = write_receipt(args.stage, "passed", checks, cfg_path=cfg_path,
-                                stage_cfg_path=stage_cfg_abs)
+                                stage_cfg_path=resolve_stage_cfg(
+                                    args.stage, cfg, args.pass_args, cfg_path))
         print("[preflight] 全部通过，流水线准入")
     else:
         os.environ["PIPELINE_PREFLIGHT"] = "skipped"
         receipt = write_receipt(args.stage, "skipped", [], "--skip-preflight --debug（显式调试）",
-                                cfg_path=cfg_path)
+                                cfg_path=cfg_path,
+                                stage_cfg_path=resolve_stage_cfg(
+                                    args.stage, cfg, args.pass_args, cfg_path))
         print(f"[preflight] 跳过（--debug 显式）")
 
     # A2：stage 校验头注入——期望 config_sha256 经环境变量传给阶段脚本（wf 先行）

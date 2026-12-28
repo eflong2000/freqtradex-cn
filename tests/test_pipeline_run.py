@@ -151,6 +151,48 @@ class TestIntegrationChain(unittest.TestCase):
                 _stage_guard.stage_receipt_guard("wf")
         self.assertEqual(cm.exception.code, 2)
 
+    def test_P2a_显式config覆盖_被receipt记录_放行(self):
+        # 小尼第 5 轮 P2-a：显式 --config 覆盖必须被 receipt 记录（resolve_stage_cfg
+        # 用 pass_args），否则 guard 误杀显式覆盖
+        fxt = Path(__file__).resolve().parent / "fixtures"
+        pipe_cfg = fxt / "_p22_dryrun.json"
+        cfg = json.loads(pipe_cfg.read_text(encoding="utf-8"))
+        explicit = "user_data/configs/config_futures_cn.json"
+        sc = pipeline_run.resolve_stage_cfg("wf", cfg, ["--config=" + explicit], pipe_cfg)
+        self.assertEqual(sc, (pipeline_run.REPO / explicit).resolve())
+        pipeline_run.write_receipt("wf", "passed", [], cfg_path=pipe_cfg, stage_cfg_path=sc)
+        with mock.patch.object(sys, "argv", ["p3_wf.py", "--config", explicit]):
+            st = _stage_guard.stage_receipt_guard("wf")
+        self.assertEqual(st, "passed")
+
+    def test_P2c_regime绑定pipeline配置_放行(self):
+        # 小尼第 5 轮 P2-c：regime 无独立回测配置——resolve_stage_cfg 回退 pipeline
+        # 配置本身；guard 对无 --config 的 regime 绑定该配置放行
+        fxt = Path(__file__).resolve().parent / "fixtures"
+        pipe_cfg = fxt / "_p22_dryrun.json"
+        cfg = json.loads(pipe_cfg.read_text(encoding="utf-8"))
+        sc = pipeline_run.resolve_stage_cfg("regime", cfg, [], pipe_cfg)
+        self.assertEqual(sc, pipe_cfg.resolve())
+        pipeline_run.write_receipt("regime", "passed", [], cfg_path=pipe_cfg,
+                                   stage_cfg_path=sc)
+        with mock.patch.object(sys, "argv", ["p3_regime.py", "--zip", "x.zip"]):
+            st = _stage_guard.stage_receipt_guard("regime")
+        self.assertEqual(st, "passed")
+
+    def test_P2b_skipped带stage_config_debug放行(self):
+        # 小尼第 5 轮 P2-b：skipped receipt 也带 stage_config（有 cfg 时），
+        # stage 仅 --debug（无 --no-receipt-check）走 guard → skipped 放行
+        fxt = Path(__file__).resolve().parent / "fixtures"
+        pipe_cfg = fxt / "_p22_dryrun.json"
+        cfg = json.loads(pipe_cfg.read_text(encoding="utf-8"))
+        sc = pipeline_run.resolve_stage_cfg("wf", cfg, [], pipe_cfg)
+        pipeline_run.write_receipt("wf", "skipped", [], "--skip-preflight --debug（显式调试）",
+                                   cfg_path=pipe_cfg, stage_cfg_path=sc)
+        with mock.patch.object(sys, "argv", ["p3_wf.py", "--debug",
+                                             "--config", "user_data/configs/config_futures_cn.json"]):
+            st = _stage_guard.stage_receipt_guard("wf")
+        self.assertEqual(st, "skipped")
+
 
 if __name__ == "__main__":
     unittest.main()
