@@ -4,8 +4,10 @@
 静默跳过）。修复后每条路径都要有「能失败」的自检：改 timerange 必炸。
 运行：.venv/Scripts/python.exe -m unittest discover -s tests -v
 """
+import json
 import sys
 import unittest
+import zipfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts" / "pipeline"))
@@ -29,13 +31,46 @@ class TestReadbackPass(unittest.TestCase):
         d = _zip_dict(bs="2024-03-01 00:00:00")
         verify_timerange_readback(d, "ChanSmartMoneyStrategy", "20240301-20260920")
 
+    def test_数据起点晚于请求起点_放行(self):
+        # 码哥 12-29 复验实证：backtest_start=实际数据起点，可晚于请求起点
+        # （zw24 数据 1 月缺失、2-12 首 bar；请求 20200102）——晚于=数据缺失，放行
+        d = _zip_dict(bs="2020-02-12 16:00:00", timerange="20200102-20261225",
+                      strat="ChanSmartMoneyStrategyCN")
+        verify_timerange_readback(d, "ChanSmartMoneyStrategyCN", "20200102-20261225")
+
+
+class TestReadbackRealZip(unittest.TestCase):
+    """真实 zip 正例（码哥 12-29 复验要求补）：不依赖构造 dict 的理想假设。"""
+
+    def test_真实CN_zip_数据起点晚于请求起点_放行(self):
+        zf = Path(__file__).resolve().parents[1] / "user_data" / "backtest_results" \
+            / "backtest-result-2026-12-27_00-40-38.zip"
+        if not zf.exists():
+            self.skipTest("真实 CN zip 不在位（历史产物已清理）")
+        with zipfile.ZipFile(zf) as z:
+            jf = [n for n in z.namelist() if n.endswith(".json")][0]
+            d = json.loads(z.read(jf))
+        # 实测：timerange=20200102-20261225、backtest_start='2020-02-12 16:00:00'（晚于请求起点）
+        verify_timerange_readback(d, "ChanSmartMoneyStrategyCN", "20200102-20261225")
+
+    def test_真实repro_zip_相等起点_放行(self):
+        zf = Path(__file__).resolve().parents[1] / "user_data" / "backtest_results" \
+            / "backtest-result-2026-12-27_00-03-21.zip"
+        if not zf.exists():
+            self.skipTest("真实 repro zip 不在位（历史产物已清理）")
+        with zipfile.ZipFile(zf) as z:
+            jf = [n for n in z.namelist() if n.endswith(".json")][0]
+            d = json.loads(z.read(jf))
+        verify_timerange_readback(d, "ChanSmartMoneyStrategy", "20240301-20260920")
+
 
 class TestReadbackFail(unittest.TestCase):
     """改 timerange 必炸（P1-A 核心：读回验证必须能失败，不能静默跳过）。"""
 
     def test_改timerange_起点必炸(self):
-        # 请求 20240301，zip 里 backtest_start=2024-04-01 → 必炸
-        d = _zip_dict(bs="2024-04-01 00:00:00")
+        # 请求 20240301，zip 里 backtest_start=2024-02-01（早于请求起点）→ 必炸
+        # （码哥 12-29 复验后语义：晚于=数据缺失放行，早于=回测窗口早于请求=异常）
+        d = _zip_dict(bs="2024-02-01 00:00:00")
         with self.assertRaisesRegex(RuntimeError, "改 timerange 必炸"):
             verify_timerange_readback(d, "ChanSmartMoneyStrategy", "20240301-20260920")
 

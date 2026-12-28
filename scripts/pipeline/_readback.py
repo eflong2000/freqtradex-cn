@@ -1,14 +1,19 @@
-"""P1-A：zip 读回验证公共模块（timerange 读回死代码修复）
+"""P1-A：zip 读回验证公共模块（timerange 读回死代码修复 + 首锚语义修正）
 
 小尼第 2 轮复验（12-28 龙哥裁）：原实现读 zip 顶层 backtest_start——
 顶层无此键（真实值在 d["strategy"][策略名]["backtest_start"] 且为字符串，
 实测形态 '2024-03-01 00:00:00'），恒 None → isinstance 检查不命中 → 静默跳过 = 死代码。
 
-修复：
-  - 读嵌套路径 d["strategy"][strategy]["backtest_start"]（字符串形态断言）
-  - 字符串解析日期与预期 timerange 起点比较
-  - zip 内 timerange 字段（实测 '20240301-20260920'，与请求同格式）逐字比对
-  - 四阶段（repro/wf/ablation/shadow）全接；「改 timerange 必炸」造牙见 tests/test_readback.py
+码哥 12-29 复验（P1，阻断）：首锚「backtest_start == 请求 timerange 起点」语义错——
+freqtrade 的 backtest_start 是**实际数据起点**（受数据缺失影响），不等于请求起点。
+实测 zw24 数据 1 月缺失、2-12 才有首 bar：timerange=20200102-20261225（请求值），
+backtest_start='2020-02-12 16:00:00' → 判相等必误炸，四阶段真实跑全部无法闭环。
+
+修复后双锚语义：
+  - 首锚（方向性）：backtest_start 日期 ≥ 请求起点日期——数据起点可晚于请求起点
+    （数据缺失），但**不早于**请求起点（早于=回测窗口早于请求=改 timerange 或引擎异常→炸）
+  - 主锚（逐字）：zip timerange 字段 == 请求值——覆盖全部改 timerange 场景
+「改 timerange 必炸」由主锚全兜；首锚只做方向性防御。
 """
 from datetime import datetime
 
@@ -33,22 +38,24 @@ def verify_timerange_readback(d: dict, strategy: str, expected_timerange: str) -
     if not isinstance(bs, str):
         raise RuntimeError(
             f"[readback] backtest_start 非字符串（type={type(bs).__name__}）——形态不符即拒")
-    # ③ 字符串解析：日期部分与预期起点比较
-    try:
-        got_date = datetime.strptime(bs[:10], "%Y-%m-%d").date()
-    except ValueError as e:
-        raise RuntimeError(
-            f"[readback] backtest_start {bs!r} 无法解析（{e}）——zip 读回失败") from e
+    # ③ 预期 timerange 形态
     parts = expected_timerange.split("-")
     if len(parts) != 2 or len(parts[0]) != 8:
         raise RuntimeError(
             f"[readback] 预期 timerange 形态非法: {expected_timerange!r}（须 YYYYMMDD-YYYYMMDD）")
     exp_date = datetime.strptime(parts[0], "%Y%m%d").date()
-    if got_date != exp_date:
+    # ④ 首锚（方向性）：backtest_start=实际数据起点（受数据缺失影响，可晚于请求起点——
+    #    zw24 实测 2-12 才有首 bar vs 请求 1-02 放行）；早于请求起点=改 timerange/异常 → 炸
+    try:
+        got_date = datetime.strptime(bs[:10], "%Y-%m-%d").date()
+    except ValueError as e:
         raise RuntimeError(
-            f"[readback] backtest_start={bs!r}（{got_date}）≠ 请求起点 {parts[0]}"
-            f"（{exp_date}）——改 timerange 必炸")
-    # ④ zip 内 timerange 字段逐字比对（存在则必须等于请求值）
+            f"[readback] backtest_start {bs!r} 无法解析（{e}）——zip 读回失败") from e
+    if got_date < exp_date:
+        raise RuntimeError(
+            f"[readback] backtest_start={bs!r}（{got_date}）早于请求起点 {parts[0]}"
+            f"（{exp_date}）——改 timerange 必炸（回测窗口早于请求）")
+    # ⑤ 主锚（逐字）：zip 内 timerange 字段与请求值逐字比对（覆盖全部改 timerange 场景）
     if "timerange" in s:
         if s["timerange"] != expected_timerange:
             raise RuntimeError(
