@@ -9,13 +9,6 @@
     "timerange": "20240301-20260920",
     "baseline": {"trades": 205, "pct": 78.78, "winrate": 55.6}
   },
-  "repro_baseline": {"trades": 205, "pct": 78.78, "winrate": 55.6},
-  "preflight": {
-    "killzone_neutralized": true,
-    "zone_sensitivity_closed": true,
-    "data_manifest": true,
-    "strategy_sha_frozen": false
-  },
   "ablation": {
     "config": "user_data/configs/config_futures_cn.json",
     "presets": ["base", "no_smc", "btc_gate", "ml_gate"]

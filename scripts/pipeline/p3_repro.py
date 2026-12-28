@@ -25,6 +25,7 @@ REPO = Path(__file__).resolve().parents[2]
 PY = REPO / ".venv" / "Scripts" / "python.exe"
 
 from _stage_guard import add_guard_args, stage_receipt_guard  # noqa: E402
+from _evidence import collect as collect_evidence  # noqa: E402
 # 缺省值 = 原硬编码（A1 前版本逐位一致），显式参数/配置可覆盖
 CFG = REPO / "user_data" / "configs" / "config_binance_repro.json"
 STRATEGY = "ChanSmartMoneyStrategy"
@@ -33,6 +34,9 @@ BASELINE = {"trades": 205, "pct": 78.78, "winrate": 55.6}
 
 
 def run_backtest(config: str, strategy: str, timerange: str) -> Path:
+    # P1-3/B-09 去 mtime：before/after diff 定位本次产物（--export-filename 不控制主 zip 名）
+    bt_dir = REPO / "user_data" / "backtest_results"
+    before = {p.name for p in bt_dir.glob("backtest-result-*.zip")}
     cmd = [str(PY), "-m", "freqtrade", "backtesting",
            "--config", config, "--strategy", strategy,
            "--timerange", timerange, "--cache", "none",
@@ -44,9 +48,12 @@ def run_backtest(config: str, strategy: str, timerange: str) -> Path:
         print(r.stdout[-2000:])
         print(r.stderr[-2000:])
         sys.exit(1)
-    zips = sorted((REPO / "user_data" / "backtest_results").glob("backtest-result-*.zip"),
-                  key=lambda p: p.stat().st_mtime)
-    return zips[-1]
+    after = {p.name for p in bt_dir.glob("backtest-result-*.zip")}
+    new = after - before
+    if len(new) != 1:
+        print(f"[repro] 本次回测产物定位失败：新增 {len(new)} 个 zip（期望恰 1）")
+        sys.exit(1)
+    return bt_dir / new.pop()
 
 
 def compare(zip_path: Path, strategy: str, baseline: dict) -> int:
@@ -128,7 +135,24 @@ def main() -> int:
     if preflight_status != "passed":
         print(f"\033[91m[⚠️ 标红] preflight={preflight_status}——本阶段结果不构成准入验证凭据\033[0m")
     z = run_backtest(args.config, args.strategy, args.timerange)
-    return compare(z, args.strategy, baseline)
+    rc = compare(z, args.strategy, baseline)
+    # P1-3/B-09：repro 落 manifest（evidence 元数据 + 比对结果，与 wf/ablation/shadow 同构）
+    import json as _json
+    mf = REPO / "user_data" / "pipeline_out" / f"repro_{args.timerange}.json"
+    mf.parent.mkdir(parents=True, exist_ok=True)
+    mf.write_text(_json.dumps({
+        "strategy": args.strategy, "config": args.config, "timerange": args.timerange,
+        "baseline": baseline, "rc": rc, "preflight_status": preflight_status,
+        "evidence": collect_evidence(
+            PY,
+            ["python", "-m", "freqtrade", "backtesting", "--config", args.config,
+             "--strategy", args.strategy, "--timerange", args.timerange],
+            args.config,
+            str(REPO / "user_data" / "strategies" / f"{args.strategy}.py"),
+        ),
+    }, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
+    print(f"[repro] manifest: {mf}")
+    return rc
 
 
 if __name__ == "__main__":

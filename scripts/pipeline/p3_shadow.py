@@ -25,6 +25,7 @@ REPO = Path(__file__).resolve().parents[2]
 PY = REPO / ".venv" / "Scripts" / "python.exe"
 
 from _stage_guard import add_guard_args, stage_receipt_guard  # noqa: E402
+from _evidence import collect as collect_evidence  # noqa: E402
 # 变体生成目录独立于生产策略目录（码哥 P2-3）
 GEN_DIR = REPO / "user_data" / "_gen_strategies"
 MASK = {"BTC/USDT:USDT": "AU", "ETH/USDT:USDT": "AG", "SOL/USDT:USDT": "JM",
@@ -45,6 +46,9 @@ def run_threshold(score: int, datadir: str, config: str, timerange: str) -> dict
         "class " + cls + "(ChanAblationCN):\n"
         "    smc_score_required = " + str(score) + "\n",
         encoding="utf-8")
+    # P1-3/B-09 去 mtime：before/after diff 定位本次产物（--export-filename 不控制主 zip 名）
+    bt_dir = REPO / "user_data" / "backtest_results"
+    before = {p.name for p in bt_dir.glob("backtest-result-*.zip")}
     r = subprocess.run(
         [str(PY), "-m", "freqtrade", "backtesting",
          "--config", config, "--strategy", cls,
@@ -56,11 +60,16 @@ def run_threshold(score: int, datadir: str, config: str, timerange: str) -> dict
     )
     if r.returncode != 0:
         raise RuntimeError(f"回测失败 {cls}: {r.stderr[-800:]}")
-    zips = sorted((REPO / "user_data" / "backtest_results").glob("backtest-result-*.zip"),
-                  key=lambda p: p.stat().st_mtime)
-    with zipfile.ZipFile(zips[-1]) as z:
+    after = {p.name for p in bt_dir.glob("backtest-result-*.zip")}
+    new = after - before
+    if len(new) != 1:
+        raise RuntimeError(f"本次回测产物定位失败：新增 {len(new)} 个 zip（期望恰 1）")
+    out_zip = bt_dir / new.pop()
+    with zipfile.ZipFile(out_zip) as z:
         jf = [n for n in z.namelist() if n.endswith(".json")][0]
         d = json.loads(z.read(jf))
+    if cls not in d.get("strategy", {}):
+        raise RuntimeError(f"zip 读回验证失败：strategy={cls} 不在 {list(d.get('strategy', {}))}")
     s = d["strategy"][cls]
     return {
         "trades": len(s["trades"]) if isinstance(s["trades"], list) else s["trades"],
@@ -130,8 +139,16 @@ def main() -> int:
 
     mf = REPO / "user_data" / "pipeline_out" / f"shadow_{args.timerange}.json"
     mf.parent.mkdir(parents=True, exist_ok=True)
+    evidence = collect_evidence(
+        PY,
+        ["python", "-m", "freqtrade", "backtesting", "--config", args.config,
+         "--strategy", "ChanShadow_<score>", "--timerange", args.timerange,
+         "--datadir", args.datadir],
+        args.config, str(GEN_DIR / "ProbeAblation.py"), datadir=args.datadir,
+    )
     mf.write_text(json.dumps({"results": results, "buy_hold": bh, "unstable": unstable,
-                              "preflight_status": preflight_status},
+                              "preflight_status": preflight_status,
+                              "evidence": evidence},
                              ensure_ascii=False, indent=2, default=str), encoding="utf-8")
     if preflight_status != "passed":
         print(f"\033[91m[⚠️ 标红] preflight={preflight_status}——本阶段结果不构成准入验证凭据\033[0m")

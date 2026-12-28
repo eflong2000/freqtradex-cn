@@ -1,0 +1,34 @@
+{
+  "stage": "shadow",
+  "status": "passed",
+  "timestamp": "2026-12-28T08:22:59",
+  "checks": [
+    {
+      "name": "killzone_neutralized",
+      "ok": true,
+      "msg": "killzone_hours = ()（临时禁用，错位闸门已中性化）"
+    },
+    {
+      "name": "zone_sensitivity_closed",
+      "ok": true,
+      "msg": "换月窗口敏感性三档通过（排序稳定），挂账已关闭"
+    },
+    {
+      "name": "data_manifest",
+      "ok": true,
+      "msg": "数据目录 zw24 manifest 在位且内容有效"
+    },
+    {
+      "name": "metadata_closed",
+      "ok": true,
+      "msg": "元数据闭合（label_horizon=17.7 天 + wf.purge_days=17 ≥ 17 + embargo 已配置）"
+    }
+  ],
+  "note": "",
+  "stage_rc": 1,
+  "stage_done_at": "2026-12-28T08:23:21",
+  "config_path": "C:\\Users\\win10\\Hermes-Agent\\freqtradex-cn\\user_data\\pipeline_configs\\_p22_dryrun.json",
+  "config_sha256": "61555ec89edbeb6ee7f2bbe7a5b26a1a45770a2e317a8de6b829d3c2107cb7a7",
+  "prev_receipt_sha256": "5e92360dad6770f1a838016bf11c99578c467f45bce017dee536a6dcb2fb9171",
+  "prev_receipt": "preflight_receipt_20261228_082222_191640.json"
+}

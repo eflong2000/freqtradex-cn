@@ -266,6 +266,8 @@ def run_stage(stage: str, args) -> int:
             if cfg.get("timerange"):
                 _inject("--timerange", cfg["timerange"])
             print("[info] shadow 参数从 pipeline 配置 shadow 块注入（显式参数优先）")
+        # regime 无配置注入分支（有意）：--zip 是上一阶段产物路径，产物非配置项，保持 CLI
+        # （方案 §5 边界自认；B-08 复核确认不在 A 范围）
     if args.datadir and "--datadir" not in extra:
         extra = ["--datadir", args.datadir] + list(extra)
     # A4：pipeline_run --debug 透传给 stage（stage 校验头的 --no-receipt-check 依赖它）

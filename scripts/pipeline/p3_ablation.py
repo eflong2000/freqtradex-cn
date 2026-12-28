@@ -25,6 +25,7 @@ REPO = Path(__file__).resolve().parents[2]
 PY = REPO / ".venv" / "Scripts" / "python.exe"
 
 from _stage_guard import add_guard_args, stage_receipt_guard  # noqa: E402
+from _evidence import collect as collect_evidence  # noqa: E402
 # 变体生成目录独立于生产策略目录（码哥 P2-3：防 list-strategies 把变体当生产策略）
 GEN_DIR = REPO / "user_data" / "_gen_strategies"
 
@@ -62,6 +63,9 @@ def gen_variant(preset: str) -> str:
 
 
 def run_backtest(strategy: str, datadir: str, config: str, timerange: str) -> dict:
+    # P1-3/B-09 去 mtime：before/after diff 定位本次产物（--export-filename 不控制主 zip 名）
+    bt_dir = REPO / "user_data" / "backtest_results"
+    before = {p.name for p in bt_dir.glob("backtest-result-*.zip")}
     r = subprocess.run(
         [str(PY), "-m", "freqtrade", "backtesting",
          "--config", config, "--strategy", strategy,
@@ -73,11 +77,16 @@ def run_backtest(strategy: str, datadir: str, config: str, timerange: str) -> di
     )
     if r.returncode != 0:
         raise RuntimeError(f"回测失败 {strategy}: {r.stderr[-800:]}")
-    zips = sorted((REPO / "user_data" / "backtest_results").glob("backtest-result-*.zip"),
-                  key=lambda p: p.stat().st_mtime)
-    with zipfile.ZipFile(zips[-1]) as z:
+    after = {p.name for p in bt_dir.glob("backtest-result-*.zip")}
+    new = after - before
+    if len(new) != 1:
+        raise RuntimeError(f"本次回测产物定位失败：新增 {len(new)} 个 zip（期望恰 1）")
+    out_zip = bt_dir / new.pop()
+    with zipfile.ZipFile(out_zip) as z:
         jf = [n for n in z.namelist() if n.endswith(".json")][0]
         d = json.loads(z.read(jf))
+    if strategy not in d.get("strategy", {}):
+        raise RuntimeError(f"zip 读回验证失败：strategy={strategy} 不在 {list(d.get('strategy', {}))}")
     s = d["strategy"][strategy]
     trades = s["trades"] if isinstance(s["trades"], list) else []
     n_long = sum(1 for t in trades if t.get("is_short") is False)
@@ -184,6 +193,13 @@ def main() -> int:
         "note": "2026-12-27 旧 ml_gate 无效档（enable_ml_gate 未开致 0 多头，P0-1）已作废，数字不再引用",
     }
     manifest_results["preflight_status"] = preflight_status
+    manifest_results["evidence"] = collect_evidence(
+        PY,
+        ["python", "-m", "freqtrade", "backtesting", "--config", args.config,
+         "--strategy", "ChanAblation_<preset>", "--timerange", args.timerange,
+         "--datadir", args.datadir],
+        args.config, str(GEN_DIR / "ChanAblation_base.py"), datadir=args.datadir,
+    )
     mf.write_text(json.dumps(manifest_results, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
     if preflight_status != "passed":
         print(f"\033[91m[⚠️ 标红] preflight={preflight_status}——本阶段结果不构成准入验证凭据\033[0m")
