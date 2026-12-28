@@ -21,9 +21,18 @@ zw24 覆盖品种官方合约规格：乘数、最小变动价位、手续费、
 交易时段。
 - **数据源优先级（裁死）**：交易所官网结算参数为基准 > CTP 参数为交叉验证 >
   天勤 contract 为字段结构参照。理由：CTP 返回的是投资者实际适用费率（期货公司
-  上浮，非全团通用口径）；交易所基准是可审计的锚。规格表记**交易所基准费率**，
-  显式标注「期货公司实际收取可能上浮，Phase 3.2 口径不含上浮部分」——「基准 vs
-  实付」差额是已知边界，不混在一起
+  上浮，非全团通用口径）；交易所基准是可审计的锚。
+- **主口径（龙哥 12-29 C2 裁，覆盖初版「不含上浮」表述）**：Phase 3.2 主口径 =
+  **交易所基准手续费 + 期货公司加收的保守估计**——不开返还、不加收按可核实的
+  上限或中位值取：加收部分以公开可查的默认加收标准（如「交易所+3 倍」或
+  「交易所+1 倍」）作保守上界，取一个**不依赖协商能力**的恒定值。
+  **大有实付价（cost_caliber_actual_fee 口径真相源，au=开20.07/平0.06 往返 20.13、
+  ag=万 0.1）列为交叉验证锚**：证据链中两套数字并列、差异显式声明、PF 区间给出，
+  但不作主口径——返还让利是用户实盘的商业条款（依赖交易量与客户经理权限，非
+  恒定），不是策略本身的成本结构；把策略 alpha 与用户返佣混在一起归因不清。
+  理由：Phase 3.2 要回答「策略在国内期货真实成本结构下是否仍为正」，不是
+  「用户实盘账户因返还后成本是多少」。
+  （如用户认为 Phase 3.2 必须用大有实付价主口径，用户一句话覆盖本裁）
 - **多/空保证金率分列（裁死）**：LongMarginRatioByMoney / ShortMarginRatioByMoney
   两个字段分别记，通常相同也必须分别计算；缺一侧写「与另一侧相同」并注来源，
   不许侥幸合并
@@ -46,9 +55,18 @@ zw24 覆盖品种官方合约规格：乘数、最小变动价位、手续费、
   若落点需改 pipeline_run/build_stage_extra 参数注入逻辑 → 触及管道层，须重开复验。
   **不是配置里填 slippage 参数就生效**（引擎原生不应用滑点）
 - **滑点验收锚（裁死）**：构造一笔已知开仓，验证成交价 = 信号 bar 价格 ± N×tick
-  （方向按多空），N 不生效即 fail。**验证数据必须用真实回测 zip 的
-  order_filled_avg_price 与 bar close 对比，不只合成数据**——Issue #13575 教训：
-  默认假设不报警，新用户不知道曲线是乐观的。滑点记录在 evidence 不算数，改成交价才算数
+  （方向按多空），N 不生效即 fail。**验证数据字段（龙哥 12-29 C1 裁，当日改）**：
+  用真实回测 zip 的 **orders[].safe_price** 与 bar close 对比——本仓 freqtrade
+  2026.11 导出 zip 无 `order_filled_avg_price` 字段（小尼实测：trades[].orders[]
+  keys=amount/cost/ft_is_entry/ft_order_side/ft_order_tag/order_filled_timestamp/
+  safe_price；trade 顶层价格字段=open_rate/close_rate）。
+  **safe_price 语义与计算方式（实读源码）**：freqtrade trade_model.py L140-142
+  `safe_price = self.average or self.price or self.stop_price or self.ft_price`
+  ——成交均价（average 优先）；真实 zip 实证 order.safe_price==trade.open_rate
+  （814.92）。cost÷amount 推导含 fee（cost=amount×rate×(1+fee)，L977），不作首选。
+  **滑点造牙须含真实 zip 字段存在性检查**：读 orders[].safe_price 取不到即 fail，
+  不得静默回退到 bar close（P1-A 同族「写了不存在的字段」教训）。滑点记录在
+  evidence 不算数，改成交价才算数
 - 保证金占用：名义价值/保证金率（多/空分列，见 S1）
 - 验证锚：小克 dp-trading-system 实盘成本口径对照；Short 成本算法（AG 1tick 滑点
   跳数法）复用
