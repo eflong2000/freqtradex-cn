@@ -105,22 +105,31 @@ class ChanSmartMoneyStrategyCN(ChanSmartMoneyStrategy):
         return super().custom_exit(pair, trade, current_time, current_rate, current_profit, **kwargs)
 
     # ---- 滑点（跳数滑点法 · Phase 3.2 S3 落码）----
-    # 落点：custom_entry_price / custom_exit_price（策略层，不触 scripts/pipeline/ 管道层）
-    # 引擎事实：freqtrade 回测原生无滑点（官方文档 + Issue #13575，backtesting 无 slippage
-    #   参数）→ 滑点只能经策略层成交价回调实现；回调返回值经 price_to_precision +
-    #   bar high/low 夹取后成交（backtesting L1045-1061）。
-    # 方向语义：多开买贵(+N跳)/多平卖便宜(-N跳)；空开卖便宜(-N跳)/空平买贵(+N跳)
+    # 落点：custom_entry_price / custom_exit_price / custom_stoploss（策略层，不触
+    #   scripts/pipeline/ 管道层）。
+    # 引擎事实：freqtrade 回测原生无滑点（官方文档 + Issue #13575，backtesting 无
+    #   slippage 参数）→ 滑点只能经策略层成交价/止损价回调实现。
+    # 引擎覆盖边界（backtesting.py:878-881 实读）：custom_exit_price 只在
+    #   exit_type∈(EXIT_SIGNAL, CUSTOM_EXIT, PARTIAL_EXIT) 调用；STOP_LOSS/
+    #   TRAILING_STOP_LOSS 走 custom_stoploss（本类覆盖推价），FORCE_EXIT 按 bar
+    #   open 成交（引擎硬路径，无回调，0.52% 占比记录在案）。
+    # 方向语义：多开买贵(+N跳)/多平卖便宜(-N跳)/多止损卖便宜(止损价下推)；
+    #   空开卖便宜(-N跳)/空平买贵(+N跳)/空止损买贵(止损价上推)。
     # 档位：类属性可覆写（默认 1 跳；0=关闭滑点）。验收锚见 tests/test_cn_slippage.py。
     entry_slippage_ticks = 1
     exit_slippage_ticks = 1
+
+    def _tick_of(self, pair: str) -> float:
+        """伪装 pair → 品种 tick。未知 pair fail-loud（不静默回退 AU）。"""
+        sym = PAIR2SYM[pair]  # KeyError = 未知 pair，与 get_price_tick 行为一致
+        return get_price_tick(sym)
 
     def custom_entry_price(self, pair, trade, current_time, proposed_rate,
                            entry_tag, side, **kwargs):
         n = self.entry_slippage_ticks
         if n == 0:
             return proposed_rate
-        sym = PAIR2SYM.get(pair, "AU")
-        tick = get_price_tick(sym)
+        tick = self._tick_of(pair)
         direction = 1 if side == "long" else -1
         return proposed_rate + direction * n * tick
 
@@ -129,7 +138,21 @@ class ChanSmartMoneyStrategyCN(ChanSmartMoneyStrategy):
         n = self.exit_slippage_ticks
         if n == 0:
             return proposed_rate
-        sym = PAIR2SYM.get(pair, "AU")
-        tick = get_price_tick(sym)
+        tick = self._tick_of(pair)
         direction = -1 if not trade.is_short else 1
         return proposed_rate + direction * n * tick
+
+    def custom_stoploss(self, pair, trade, current_time, current_rate,
+                        current_profit, after_fill, **kwargs):
+        """覆盖上游 custom_stoploss：止损类出场（STOP_LOSS/TRAILING_STOP_LOSS，
+        约 89.7% 出场）不走 custom_exit_price → 滑点在此推价。
+        推价方向：多头止损卖出卖便宜 → 止损价下推 N×tick；空头止损买入买贵 →
+        止损价上推 N×tick。比率增量 = N×tick/current_rate×leverage（多空同式）。
+        边界：r<=0（立即离场信号）不推价。"""
+        r = super().custom_stoploss(pair, trade, current_time, current_rate,
+                                    current_profit, after_fill, **kwargs)
+        n = self.exit_slippage_ticks
+        if r is None or n == 0 or r <= 0 or current_rate <= 0:
+            return r
+        tick = self._tick_of(pair)
+        return r + n * tick / current_rate * trade.leverage

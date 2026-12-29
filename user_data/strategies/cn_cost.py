@@ -1,17 +1,24 @@
 # -*- coding: utf-8 -*-
 """Phase 3.2 S3 · 国内期货成本计算模块（策略层，不触 scripts/pipeline/ 管道层）
 
-数据源：user_data/configs/cn_futures_specs.json（S1 落码，交易所基准 + 加收档位）
-口径（龙哥 12-29 C2 裁）：
-  主口径 = 交易所基准手续费 × 加收档位 4（银河期货官网公开默认）
-  平今/平昨三分：close_today=True 用平今档，否则平昨档
-  滑点 = 跳数滑点法，与手续费独立建模（9-03 小尼教训，不合并合成跳数）
-  保证金多空分列（S1 表 long/short）
+数据源：user_data/configs/cn_futures_specs.json（S1 落码）
+主口径（用户 2026-12-30 06:07 供图 + 06:09「同意」裁，覆盖 12-29 C2）：
+  actual_fee = 6 品种大有实付价（AU/AG/JM/SC/M/RB，口径真相源主栏实测）
+  user_ref_fee = 4 品种用户供图参考（MA/TA/SA/RU，表列 +0.01 元/手/边）
+  原「交易所基准 + 加收档位 4×（银河默认）」退为备查/上界（caliber 参数可切）。
+计费：单边费 = base(三分) + addon_per_side_per_lot × lots
+  ratio base = 成交额 × 费率；fixed base = 每手元 × lots；主跑 factor=1。
+平今/平昨按三分字段真值：AU 平今 0.06、AG 平今 0.00001（同开仓）、
+  TA/RU 平今 0（免收）、SC 平今 0.03。
+滑点 = 跳数滑点法，与手续费独立建模（9-03 小尼教训，不合并合成跳数）。
+保证金多空分列（S1 表 long/short）。
 
 用法：
-  from cn_cost import CN_COST, compute_cn_cost
+  from cn_cost import compute_cn_cost, get_price_tick, max_lots_for_budget
   cb = compute_cn_cost("AU", 800.0, 810.0, lots=1, side="long",
-                       close_today=False, slip_ticks=1)
+                       close_today=False, slip_ticks=1)          # 主口径（默认）
+  cb = compute_cn_cost("AG", ..., caliber="exchange_base")       # 备查：交易所基准
+  cb = compute_cn_cost("AG", ..., caliber="surcharge4x")         # 备查：上界 4×
 """
 import json
 from dataclasses import dataclass
@@ -20,7 +27,8 @@ from pathlib import Path
 SPECS_PATH = Path(__file__).resolve().parents[2] / "user_data" / "configs" / "cn_futures_specs.json"
 
 _SPECS: dict = {}
-_DEFAULT_OVERRIDE = False
+
+VALID_CALIBERS = ("primary", "exchange_base", "surcharge4x")
 
 
 def _load_specs() -> dict:
@@ -40,32 +48,62 @@ class CostBreakdown:
     side: str                 # long / short
     close_today: bool
     slip_ticks: int
+    caliber: str              # primary / exchange_base / surcharge4x
     notional: float           # 名义价值
-    fee_open: float           # 开仓手续费（含档位）
-    fee_close: float          # 平仓手续费（含档位，按平今/平昨三分）
+    fee_open: float           # 开仓手续费（主口径 base+addon；备查口径×档位）
+    fee_close: float          # 平仓手续费（按平今/平昨三分）
     slip: float               # 滑点（跳数法，独立项）
     margin: float             # 占用保证金（多空分列）
     per_tick: float           # 每跳金额 = tick × 乘数
 
 
-def _surcharge_factor(spec: dict) -> float:
-    """加收档位：主口径 4×（银河官网默认）；_DEFAULT_OVERRIDE=True 时退回交易所基准 1×"""
-    return 1.0 if _DEFAULT_OVERRIDE else float(spec.get("surcharge", {}).get("factor", 4.0))
+def _resolve_fee_spec(spec: dict, caliber: str) -> tuple[dict, float]:
+    """按口径解析手续费块，返回 (费率块, 档位系数)。
+
+    primary：actual_fee（大有实付价）或 user_ref_fee（用户供图参考），factor=1
+    exchange_base：commission（交易所基准），factor=1
+    surcharge4x：commission × surcharge.factor（银河默认上界）
+    """
+    if caliber == "primary":
+        fee = spec.get("actual_fee") or spec.get("user_ref_fee")
+        if fee is None:
+            raise KeyError(f"{spec['cn_name']} 无 actual_fee/user_ref_fee 块（主口径不可算）")
+        return fee, 1.0
+    if caliber == "exchange_base":
+        return spec["commission"], 1.0
+    if caliber == "surcharge4x":
+        return spec["commission"], float(spec.get("surcharge", {}).get("factor", 4.0))
+    raise ValueError(f"未知口径 {caliber!r}（仅支持 {VALID_CALIBERS}）")
+
+
+def _validate_inputs(lots: int, slip_ticks: int, side: str) -> None:
+    """入参校验：非法值 fail-loud，不静默算出荒谬成本"""
+    if not isinstance(lots, int) or lots <= 0:
+        raise ValueError(f"lots 必须为正整数，得到 {lots!r}")
+    if not isinstance(slip_ticks, int) or slip_ticks < 0:
+        raise ValueError(f"slip_ticks 必须为非负整数，得到 {slip_ticks!r}")
+    if side not in ("long", "short"):
+        raise ValueError(f"side 仅支持 long/short，得到 {side!r}")
 
 
 def compute_cn_cost(symbol: str, entry_price: float, exit_price: float,
                     lots: int = 1, side: str = "long", close_today: bool = False,
-                    slip_ticks: int = 1) -> CostBreakdown:
+                    slip_ticks: int = 1, caliber: str = "primary") -> CostBreakdown:
     """计算一笔国内期货开平仓的成本明细。
 
     :param symbol: 品种（AU/AG/JM/SC/M/MA/TA/RB/SA/RU，大小写不敏感）
     :param entry_price: 开仓价（信号价）
     :param exit_price: 平仓价（信号价）
-    :param lots: 手数（整数）
+    :param lots: 手数（正整数）
     :param side: 方向 long/short
     :param close_today: 是否当日平仓（True 用平今档，False 平昨档）
     :param slip_ticks: 滑点跳数（开+平各扣 N 跳；N=0 无滑点）
+    :param caliber: 口径 primary（主）/ exchange_base（备查）/ surcharge4x（上界备查）
     """
+    _validate_inputs(lots, slip_ticks, side)
+    if caliber not in VALID_CALIBERS:
+        raise ValueError(f"未知口径 {caliber!r}（仅支持 {VALID_CALIBERS}）")
+
     specs = _load_specs()
     spec = specs.get(symbol.upper())
     if spec is None:
@@ -73,21 +111,22 @@ def compute_cn_cost(symbol: str, entry_price: float, exit_price: float,
 
     mult = float(spec["multiplier"])
     tick = float(spec["price_tick"])
-    factor = _surcharge_factor(spec)
-    comm = spec["commission"]
+    fee_spec, factor = _resolve_fee_spec(spec, caliber)
+    addon = float(fee_spec.get("addon_per_side_per_lot", 0.0))
+    # commission 备查块用 type 字段，actual_fee/user_ref_fee 用 mode 字段——兼容读取
+    mode = fee_spec.get("mode") or fee_spec.get("type")
+    if mode not in ("fixed", "ratio"):
+        raise ValueError(f"未知手续费结构 {mode!r}（仅支持 fixed/ratio）")
 
-    # 手续费：三分结构（开/平昨/平今）× 档位
-    if comm["type"] == "fixed":
-        fee_open_base = float(comm["open"])
-        fee_close_base = float(comm["close_today"] if close_today else comm["close_yday"])
-    elif comm["type"] == "ratio":
-        fee_open_base = entry_price * mult * float(comm["open"])
-        fee_close_base = exit_price * mult * float(comm["close_today"] if close_today else comm["close_yday"])
+    # 手续费：三分结构（开/平昨/平今）× 档位 + addon×lots（主口径 user_ref_fee 每边 +0.01）
+    if mode == "fixed":
+        fee_open = (float(fee_spec["open"]) * factor + addon) * lots
+        fee_close_base = float(fee_spec["close_today"] if close_today else fee_spec["close_yday"])
+        fee_close = (fee_close_base * factor + addon) * lots
     else:
-        raise ValueError(f"未知手续费结构 {comm['type']!r}（仅支持 fixed/ratio）")
-
-    fee_open = fee_open_base * factor * lots
-    fee_close = fee_close_base * factor * lots
+        fee_open = (entry_price * mult * float(fee_spec["open"]) * factor + addon) * lots
+        fee_close_base = float(fee_spec["close_today"] if close_today else fee_spec["close_yday"])
+        fee_close = (exit_price * mult * fee_close_base * factor + addon) * lots
 
     # 滑点：跳数法独立项（开+平各 N 跳）
     per_tick = tick * mult
@@ -100,21 +139,28 @@ def compute_cn_cost(symbol: str, entry_price: float, exit_price: float,
 
     return CostBreakdown(
         symbol=symbol.upper(), lots=lots, side=side, close_today=close_today,
-        slip_ticks=slip_ticks, notional=notional, fee_open=fee_open,
+        slip_ticks=slip_ticks, caliber=caliber, notional=notional, fee_open=fee_open,
         fee_close=fee_close, slip=slip, margin=margin, per_tick=per_tick,
     )
 
 
 def max_lots_for_budget(symbol: str, price: float, budget: float, side: str = "long") -> int:
-    """预算约束下可开最大整数手（保证金约束，多空分列）"""
+    """预算约束下可开最大整数手（保证金约束，多空分列）。
+
+    预算不足一手（含 0/负数）→ 返回 0（拒开，不强行 1 手超保证金）。
+    """
     specs = _load_specs()
     spec = specs.get(symbol.upper())
     if spec is None:
         raise KeyError(f"品种 {symbol} 不在 S1 规格表")
+    if budget <= 0:
+        return 0
     mult = float(spec["multiplier"])
     margin_rate = float(spec["margin_rate"][side])
-    lots = int(budget // (price * mult * margin_rate))
-    return max(lots, 1)
+    per_lot = price * mult * margin_rate
+    # 除法 + 容差吸收浮点误差（恰好一手时 2006.2/2006.199999... = 0.9999999 不得误判 0）
+    lots = int(budget / per_lot + 1e-6)
+    return lots if lots > 0 else 0
 
 
 def get_price_tick(symbol: str) -> float:
