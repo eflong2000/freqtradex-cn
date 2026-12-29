@@ -14,6 +14,8 @@
 """
 from ChanSmartMoneyStrategy import ChanSmartMoneyStrategy
 
+from cn_cost import get_price_tick
+
 # 伪装 pair → 品种 反查（与 scripts/tqsdk_to_freqtrade.py CN_MASK_MAP 镜像，改动须同步两处）
 PAIR2SYM = {
     "BTC/USDT:USDT": "AU",
@@ -101,3 +103,33 @@ class ChanSmartMoneyStrategyCN(ChanSmartMoneyStrategy):
         if not row.empty and "cn_limit_hit" in row.columns and bool(row.iloc[0]["cn_limit_hit"]):
             return None
         return super().custom_exit(pair, trade, current_time, current_rate, current_profit, **kwargs)
+
+    # ---- 滑点（跳数滑点法 · Phase 3.2 S3 落码）----
+    # 落点：custom_entry_price / custom_exit_price（策略层，不触 scripts/pipeline/ 管道层）
+    # 引擎事实：freqtrade 回测原生无滑点（官方文档 + Issue #13575，backtesting 无 slippage
+    #   参数）→ 滑点只能经策略层成交价回调实现；回调返回值经 price_to_precision +
+    #   bar high/low 夹取后成交（backtesting L1045-1061）。
+    # 方向语义：多开买贵(+N跳)/多平卖便宜(-N跳)；空开卖便宜(-N跳)/空平买贵(+N跳)
+    # 档位：类属性可覆写（默认 1 跳；0=关闭滑点）。验收锚见 tests/test_cn_slippage.py。
+    entry_slippage_ticks = 1
+    exit_slippage_ticks = 1
+
+    def custom_entry_price(self, pair, trade, current_time, proposed_rate,
+                           entry_tag, side, **kwargs):
+        n = self.entry_slippage_ticks
+        if n == 0:
+            return proposed_rate
+        sym = PAIR2SYM.get(pair, "AU")
+        tick = get_price_tick(sym)
+        direction = 1 if side == "long" else -1
+        return proposed_rate + direction * n * tick
+
+    def custom_exit_price(self, pair, trade, current_time, proposed_rate,
+                          current_profit, exit_tag, **kwargs):
+        n = self.exit_slippage_ticks
+        if n == 0:
+            return proposed_rate
+        sym = PAIR2SYM.get(pair, "AU")
+        tick = get_price_tick(sym)
+        direction = -1 if not trade.is_short else 1
+        return proposed_rate + direction * n * tick
