@@ -327,6 +327,63 @@ class TestMaxLots(unittest.TestCase):
         self.assertEqual(max_lots_for_budget("M", 2866.0, 5000.0), 2)
 
 
+class TestCustomStakeAmount(unittest.TestCase):
+    """S3：整数手 + 保证金约束（custom_stake_amount 策略层落码）。"""
+
+    def _stake(self, sym, rate, max_stake, side="long", min_stake=10.0):
+        s = _make_strategy()
+        return s.custom_stake_amount(
+            pair=PAIR_OF[sym], current_time=None, current_rate=rate,
+            proposed_stake=30000.0, min_stake=min_stake, max_stake=max_stake,
+            leverage=1.0, entry_tag=None, side=side)
+
+    def test_整数手_两手M(self):
+        # M 2866×10×7% = 2006.2 元/手；预算 5000 → 2 手 → stake = 2×2866×10
+        got = self._stake("M", 2866.0, 5000.0)
+        self.assertAlmostEqual(got, 2 * 2866 * 10)
+
+    def test_整数手_AU十万开不了(self):
+        # AU 800×1000×16% = 128000 元/手 > 10 万预算 → 拒开（返回 < min_stake）
+        got = self._stake("AU", 800.0, 100000.0)
+        self.assertLess(got, 10.0)
+
+    def test_整数手_AU一百万开一手(self):
+        # 1,000,000 / 128000 = 7 手 → stake = 7×800×1000
+        got = self._stake("AU", 800.0, 1000000.0)
+        self.assertAlmostEqual(got, 7 * 800 * 1000)
+
+    def test_未知pair_fail_loud(self):
+        s = _make_strategy()
+        with self.assertRaises(KeyError):
+            s.custom_stake_amount(pair="PEPE/USDT:USDT", current_time=None,
+                                  current_rate=100.0, proposed_stake=30000.0,
+                                  min_stake=10.0, max_stake=50000.0, leverage=1.0,
+                                  entry_tag=None, side="long")
+
+    def test_空头同约束(self):
+        # 保证金多空分列：M 7%/7% 相同，空头同整数手
+        got = self._stake("M", 2866.0, 5000.0, side="short")
+        self.assertAlmostEqual(got, 2 * 2866 * 10)
+
+
+class TestInputValidation(unittest.TestCase):
+    """P2-3 补强：bool 是 int 子类（lots=True 不得通过）+ price<=0 校验。"""
+
+    def test_lots_bool_fail(self):
+        with self.assertRaises(ValueError):
+            compute_cn_cost("AU", 800.0, 810.0, lots=True)
+
+    def test_slip_bool_fail(self):
+        with self.assertRaises(ValueError):
+            compute_cn_cost("AU", 800.0, 810.0, slip_ticks=True)
+
+    def test_price_zero_fail(self):
+        with self.assertRaises(ValueError):
+            compute_cn_cost("AU", 0.0, 810.0)
+        with self.assertRaises(ValueError):
+            compute_cn_cost("AU", 800.0, -5.0)
+
+
 class TestZipSafePriceField(unittest.TestCase):
     """真实回测 zip 字段存在性检查：safe_price 取不到即 fail，不静默回退 bar close。"""
 

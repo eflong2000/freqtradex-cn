@@ -76,14 +76,20 @@ def _resolve_fee_spec(spec: dict, caliber: str) -> tuple[dict, float]:
     raise ValueError(f"未知口径 {caliber!r}（仅支持 {VALID_CALIBERS}）")
 
 
-def _validate_inputs(lots: int, slip_ticks: int, side: str) -> None:
+def _validate_inputs(lots: int, slip_ticks: int, side: str,
+                     entry_price: float, exit_price: float) -> None:
     """入参校验：非法值 fail-loud，不静默算出荒谬成本"""
-    if not isinstance(lots, int) or lots <= 0:
+    # bool 是 int 子类（lots=True 会通过 isinstance(int)）——显式拒绝
+    if isinstance(lots, bool) or not isinstance(lots, int) or lots <= 0:
         raise ValueError(f"lots 必须为正整数，得到 {lots!r}")
-    if not isinstance(slip_ticks, int) or slip_ticks < 0:
+    if isinstance(slip_ticks, bool) or not isinstance(slip_ticks, int) or slip_ticks < 0:
         raise ValueError(f"slip_ticks 必须为非负整数，得到 {slip_ticks!r}")
     if side not in ("long", "short"):
         raise ValueError(f"side 仅支持 long/short，得到 {side!r}")
+    if not isinstance(entry_price, (int, float)) or isinstance(entry_price, bool) or entry_price <= 0:
+        raise ValueError(f"entry_price 必须为正数，得到 {entry_price!r}")
+    if not isinstance(exit_price, (int, float)) or isinstance(exit_price, bool) or exit_price <= 0:
+        raise ValueError(f"exit_price 必须为正数，得到 {exit_price!r}")
 
 
 def compute_cn_cost(symbol: str, entry_price: float, exit_price: float,
@@ -100,7 +106,7 @@ def compute_cn_cost(symbol: str, entry_price: float, exit_price: float,
     :param slip_ticks: 滑点跳数（开+平各扣 N 跳；N=0 无滑点）
     :param caliber: 口径 primary（主）/ exchange_base（备查）/ surcharge4x（上界备查）
     """
-    _validate_inputs(lots, slip_ticks, side)
+    _validate_inputs(lots, slip_ticks, side, entry_price, exit_price)
     if caliber not in VALID_CALIBERS:
         raise ValueError(f"未知口径 {caliber!r}（仅支持 {VALID_CALIBERS}）")
 
@@ -170,3 +176,12 @@ def get_price_tick(symbol: str) -> float:
     if spec is None:
         raise KeyError(f"品种 {symbol} 不在 S1 规格表")
     return float(spec["price_tick"])
+
+
+def get_multiplier(symbol: str) -> float:
+    """查询品种合约乘数（单位/手），供整数手 stake 计算使用"""
+    specs = _load_specs()
+    spec = specs.get(symbol.upper())
+    if spec is None:
+        raise KeyError(f"品种 {symbol} 不在 S1 规格表")
+    return float(spec["multiplier"])

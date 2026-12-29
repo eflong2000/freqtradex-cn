@@ -1,0 +1,152 @@
+{
+  "AU": {
+    "mask": "BTC",
+    "median_price": 455.4,
+    "dev_pct": {
+      "min": -27.34,
+      "median": 0.0,
+      "max": 176.25
+    },
+    "open_fee_yuan": 20.07,
+    "close_fee_yuan": 0.06,
+    "side_fee_yuan": 10.065,
+    "equiv_fee_ratio": 2.21014e-05,
+    "err_pct_at_plus25": -20.0,
+    "err_pct_at_minus25": 33.33
+  },
+  "AG": {
+    "mask": "ETH",
+    "median_price": 5823.0,
+    "dev_pct": {
+      "min": -50.56,
+      "median": 0.0,
+      "max": 454.71
+    },
+    "open_fee_yuan": 0.8735,
+    "close_fee_yuan": 0.8735,
+    "side_fee_yuan": 0.8735,
+    "equiv_fee_ratio": 1e-05,
+    "err_pct_at_plus25": 0.0,
+    "err_pct_at_minus25": 0.0
+  },
+  "JM": {
+    "mask": "SOL",
+    "median_price": 1491.5,
+    "dev_pct": {
+      "min": -52.33,
+      "median": 0.0,
+      "max": 159.07
+    },
+    "open_fee_yuan": 8.949,
+    "close_fee_yuan": 8.949,
+    "side_fee_yuan": 8.949,
+    "equiv_fee_ratio": 0.0001,
+    "err_pct_at_plus25": 0.0,
+    "err_pct_at_minus25": 0.0
+  },
+  "SC": {
+    "mask": "BNB",
+    "median_price": 534.7,
+    "dev_pct": {
+      "min": -61.42,
+      "median": 0.0,
+      "max": 71.35
+    },
+    "open_fee_yuan": 20.04,
+    "close_fee_yuan": 0.03,
+    "side_fee_yuan": 10.035,
+    "equiv_fee_ratio": 1.87675e-05,
+    "err_pct_at_plus25": -20.0,
+    "err_pct_at_minus25": 33.33
+  },
+  "M": {
+    "mask": "XRP",
+    "median_price": 3223.0,
+    "dev_pct": {
+      "min": -20.91,
+      "median": 0.0,
+      "max": 39.16
+    },
+    "open_fee_yuan": 1.51,
+    "close_fee_yuan": 1.51,
+    "side_fee_yuan": 1.51,
+    "equiv_fee_ratio": 4.68508e-05,
+    "err_pct_at_plus25": -20.0,
+    "err_pct_at_minus25": 33.33
+  },
+  "MA": {
+    "mask": "DOGE",
+    "median_price": 2504.0,
+    "dev_pct": {
+      "min": -38.18,
+      "median": 0.0,
+      "max": 68.77
+    },
+    "open_fee_yuan": 2.514,
+    "close_fee_yuan": 2.514,
+    "side_fee_yuan": 2.514,
+    "equiv_fee_ratio": 0.0001003994,
+    "err_pct_at_plus25": 0.0,
+    "err_pct_at_minus25": 0.0
+  },
+  "TA": {
+    "mask": "ADA",
+    "median_price": 5296.0,
+    "dev_pct": {
+      "min": -41.09,
+      "median": 0.0,
+      "max": 45.51
+    },
+    "open_fee_yuan": 3.01,
+    "close_fee_yuan": 3.01,
+    "side_fee_yuan": 3.01,
+    "equiv_fee_ratio": 0.0001136707,
+    "err_pct_at_plus25": -20.0,
+    "err_pct_at_minus25": 33.33
+  },
+  "RB": {
+    "mask": "AVAX",
+    "median_price": 3660.0,
+    "dev_pct": {
+      "min": -20.33,
+      "median": 0.0,
+      "max": 69.26
+    },
+    "open_fee_yuan": 3.66,
+    "close_fee_yuan": 3.66,
+    "side_fee_yuan": 3.66,
+    "equiv_fee_ratio": 0.0001,
+    "err_pct_at_plus25": 0.0,
+    "err_pct_at_minus25": 0.0
+  },
+  "SA": {
+    "mask": "LINK",
+    "median_price": 1682.0,
+    "dev_pct": {
+      "min": -45.66,
+      "median": 0.0,
+      "max": 116.53
+    },
+    "open_fee_yuan": 3.374,
+    "close_fee_yuan": 3.374,
+    "side_fee_yuan": 3.374,
+    "equiv_fee_ratio": 0.0001002973,
+    "err_pct_at_plus25": 0.0,
+    "err_pct_at_minus25": 0.0
+  },
+  "RU": {
+    "mask": "LTC",
+    "median_price": 14305.0,
+    "dev_pct": {
+      "min": -34.32,
+      "median": 0.0,
+      "max": 46.66
+    },
+    "open_fee_yuan": 3.01,
+    "close_fee_yuan": 3.01,
+    "side_fee_yuan": 3.01,
+    "equiv_fee_ratio": 2.10416e-05,
+    "err_pct_at_plus25": -20.0,
+    "err_pct_at_minus25": 33.33
+  }
+}

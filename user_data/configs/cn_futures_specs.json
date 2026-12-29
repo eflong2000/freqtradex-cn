@@ -10,7 +10,7 @@
     "rules": {
       "commission_three_way": "开/平昨/平今三分，不合并；平今/平昨按三分字段真值（AU 平今 0.06、AG 平今 0.00001、TA/RU 平今 0、SC 平今 0.03）",
       "margin_split": "多/空分列，相等也必须分别记",
-      "disagreement": "交叉对照不一致以交易所基准为锚，记入待追查不调和",
+      "disagreement": "交叉对照不一致以交易所基准为锚，记入待追查不调和（注：此为备查层交叉校验规则；主口径费用=actual_fee/user_ref_fee）",
       "fee_calc": "单边费 = base(三分) + addon×lots；ratio base = 成交额×费率，fixed base = 每手元×lots；主跑 factor=1"
     },
     "pending_trace": [

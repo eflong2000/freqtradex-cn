@@ -14,7 +14,7 @@
 """
 from ChanSmartMoneyStrategy import ChanSmartMoneyStrategy
 
-from cn_cost import get_price_tick
+from cn_cost import get_multiplier, get_price_tick, max_lots_for_budget
 
 # 伪装 pair → 品种 反查（与 scripts/tqsdk_to_freqtrade.py CN_MASK_MAP 镜像，改动须同步两处）
 PAIR2SYM = {
@@ -156,3 +156,19 @@ class ChanSmartMoneyStrategyCN(ChanSmartMoneyStrategy):
             return r
         tick = self._tick_of(pair)
         return r + n * tick / current_rate * trade.leverage
+
+    # ---- 整数手 + 保证金约束（Phase 3.2 S3）----
+    # 落点：custom_stake_amount（策略层，不触管道层）。
+    # 语义：stake = 整数手 × 现价 × 乘数（CN 名义价值，leverage=1 时=保证金）；
+    #   可用保证金（max_stake 参数=引擎传入的 stake_available）不足一手 → 返回
+    #   低于 min_stake 的金额 → 引擎 validate_stake_amount 拒单（超保证金不开）。
+    #   近月保证金梯度/节假日上调未建模（S1 远月值，方案边界已声明）。
+    def custom_stake_amount(self, pair, current_time, current_rate, proposed_stake,
+                            min_stake, max_stake, leverage, entry_tag, side, **kwargs):
+        sym = PAIR2SYM[pair]  # 未知 pair fail-loud
+        lots = max_lots_for_budget(sym, current_rate, max_stake, side=side)
+        if lots <= 0:
+            # 保证金不足一手：返回低于 min_stake 触发引擎拒单
+            return (min_stake or 0.0) * 0.5
+        mult = get_multiplier(sym)
+        return lots * current_rate * mult
