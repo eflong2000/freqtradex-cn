@@ -1,0 +1,322 @@
+{
+  "AU": {
+    "symbol": "AU",
+    "exchange": "SHFE",
+    "main_contract": "SHFE.au2702",
+    "product_id": "",
+    "ins_class": "CONT",
+    "upper_limit": 884.66,
+    "lower_limit": 667.36,
+    "pre_settlement": 776.02,
+    "last_price": 766.42,
+    "trading_time_day": [
+      [
+        "09:00:00",
+        "10:15:00"
+      ],
+      [
+        "10:30:00",
+        "11:30:00"
+      ],
+      [
+        "13:30:00",
+        "15:00:00"
+      ]
+    ],
+    "trading_time_night": [
+      [
+        "21:00:00",
+        "26:30:00"
+      ]
+    ],
+    "datetime": "2026-12-30 02:29:59.500002"
+  },
+  "AG": {
+    "symbol": "AG",
+    "exchange": "SHFE",
+    "main_contract": "SHFE.ag2702",
+    "product_id": "",
+    "ins_class": "CONT",
+    "upper_limit": 11994.0,
+    "lower_limit": 7996.0,
+    "pre_settlement": 9995.0,
+    "last_price": 9840.0,
+    "trading_time_day": [
+      [
+        "09:00:00",
+        "10:15:00"
+      ],
+      [
+        "10:30:00",
+        "11:30:00"
+      ],
+      [
+        "13:30:00",
+        "15:00:00"
+      ]
+    ],
+    "trading_time_night": [
+      [
+        "21:00:00",
+        "26:30:00"
+      ]
+    ],
+    "datetime": "2026-12-30 02:29:59.500002"
+  },
+  "JM": {
+    "symbol": "JM",
+    "exchange": "DCE",
+    "main_contract": "DCE.jm2705",
+    "product_id": "",
+    "ins_class": "CONT",
+    "upper_limit": 1468.0,
+    "lower_limit": 1251.0,
+    "pre_settlement": 1359.5,
+    "last_price": 1363.5,
+    "trading_time_day": [
+      [
+        "09:00:00",
+        "10:15:00"
+      ],
+      [
+        "10:30:00",
+        "11:30:00"
+      ],
+      [
+        "13:30:00",
+        "15:00:00"
+      ]
+    ],
+    "trading_time_night": [
+      [
+        "21:00:00",
+        "23:00:00"
+      ]
+    ],
+    "datetime": "2026-12-29 22:59:59.880001"
+  },
+  "SC": {
+    "symbol": "SC",
+    "exchange": "INE",
+    "main_contract": "INE.sc2702",
+    "product_id": "",
+    "ins_class": "CONT",
+    "upper_limit": 653.9,
+    "lower_limit": 493.2,
+    "pre_settlement": 573.6,
+    "last_price": 566.5,
+    "trading_time_day": [
+      [
+        "09:00:00",
+        "10:15:00"
+      ],
+      [
+        "10:30:00",
+        "11:30:00"
+      ],
+      [
+        "13:30:00",
+        "15:00:00"
+      ]
+    ],
+    "trading_time_night": [
+      [
+        "21:00:00",
+        "26:30:00"
+      ]
+    ],
+    "datetime": "2026-12-30 02:29:59.500002"
+  },
+  "M": {
+    "symbol": "M",
+    "exchange": "DCE",
+    "main_contract": "DCE.m2705",
+    "product_id": "",
+    "ins_class": "CONT",
+    "upper_limit": 3037.0,
+    "lower_limit": 2695.0,
+    "pre_settlement": 2866.0,
+    "last_price": 2889.0,
+    "trading_time_day": [
+      [
+        "09:00:00",
+        "10:15:00"
+      ],
+      [
+        "10:30:00",
+        "11:30:00"
+      ],
+      [
+        "13:30:00",
+        "15:00:00"
+      ]
+    ],
+    "trading_time_night": [
+      [
+        "21:00:00",
+        "23:00:00"
+      ]
+    ],
+    "datetime": "2026-12-29 22:59:59.880001"
+  },
+  "MA": {
+    "symbol": "MA",
+    "exchange": "CZCE",
+    "main_contract": "CZCE.MA703",
+    "product_id": "",
+    "ins_class": "CONT",
+    "upper_limit": 3434.0,
+    "lower_limit": 3044.0,
+    "pre_settlement": 3239.0,
+    "last_price": 3205.0,
+    "trading_time_day": [
+      [
+        "09:00:00",
+        "10:15:00"
+      ],
+      [
+        "10:30:00",
+        "11:30:00"
+      ],
+      [
+        "13:30:00",
+        "15:00:00"
+      ]
+    ],
+    "trading_time_night": [
+      [
+        "21:00:00",
+        "23:00:00"
+      ]
+    ],
+    "datetime": "2026-12-29 22:59:59.500001"
+  },
+  "TA": {
+    "symbol": "TA",
+    "exchange": "CZCE",
+    "main_contract": "CZCE.TA703",
+    "product_id": "",
+    "ins_class": "CONT",
+    "upper_limit": 6266.0,
+    "lower_limit": 5554.0,
+    "pre_settlement": 5910.0,
+    "last_price": 5952.0,
+    "trading_time_day": [
+      [
+        "09:00:00",
+        "10:15:00"
+      ],
+      [
+        "10:30:00",
+        "11:30:00"
+      ],
+      [
+        "13:30:00",
+        "15:00:00"
+      ]
+    ],
+    "trading_time_night": [
+      [
+        "21:00:00",
+        "23:00:00"
+      ]
+    ],
+    "datetime": "2026-12-29 22:59:59.500001"
+  },
+  "RB": {
+    "symbol": "RB",
+    "exchange": "SHFE",
+    "main_contract": "SHFE.rb2705",
+    "product_id": "",
+    "ins_class": "CONT",
+    "upper_limit": 3100.0,
+    "lower_limit": 2805.0,
+    "pre_settlement": 2953.0,
+    "last_price": 2936.0,
+    "trading_time_day": [
+      [
+        "09:00:00",
+        "10:15:00"
+      ],
+      [
+        "10:30:00",
+        "11:30:00"
+      ],
+      [
+        "13:30:00",
+        "15:00:00"
+      ]
+    ],
+    "trading_time_night": [
+      [
+        "21:00:00",
+        "23:00:00"
+      ]
+    ],
+    "datetime": "2026-12-29 22:59:59.500002"
+  },
+  "SA": {
+    "symbol": "SA",
+    "exchange": "CZCE",
+    "main_contract": "CZCE.SA705",
+    "product_id": "",
+    "ins_class": "CONT",
+    "upper_limit": 1104.0,
+    "lower_limit": 958.0,
+    "pre_settlement": 1031.0,
+    "last_price": 1027.0,
+    "trading_time_day": [
+      [
+        "09:00:00",
+        "10:15:00"
+      ],
+      [
+        "10:30:00",
+        "11:30:00"
+      ],
+      [
+        "13:30:00",
+        "15:00:00"
+      ]
+    ],
+    "trading_time_night": [
+      [
+        "21:00:00",
+        "23:00:00"
+      ]
+    ],
+    "datetime": "2026-12-29 22:59:59.500001"
+  },
+  "RU": {
+    "symbol": "RU",
+    "exchange": "SHFE",
+    "main_contract": "SHFE.ru2705",
+    "product_id": "",
+    "ins_class": "CONT",
+    "upper_limit": 21990.0,
+    "lower_limit": 19115.0,
+    "pre_settlement": 20555.0,
+    "last_price": 20675.0,
+    "trading_time_day": [
+      [
+        "09:00:00",
+        "10:15:00"
+      ],
+      [
+        "10:30:00",
+        "11:30:00"
+      ],
+      [
+        "13:30:00",
+        "15:00:00"
+      ]
+    ],
+    "trading_time_night": [
+      [
+        "21:00:00",
+        "23:00:00"
+      ]
+    ],
+    "datetime": "2026-12-29 22:59:59.500002"
+  }
+}

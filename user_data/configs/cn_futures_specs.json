@@ -1,0 +1,272 @@
+{
+  "_meta": {
+    "name": "zw24 国内期货 10 品种合约规格表（S1 数据层落码）",
+    "version": "1.0.0",
+    "as_of": "2026-12-30",
+    "phase": "Phase 3.2 S1",
+    "scope": "Phase 3.2 经济口径主数据——乘数/tick/手续费三分/保证金多空分列/涨跌停/交易时段",
+    "data_source_priority": "交易所官网结算参数/合约文本为基准 > CTP/期货公司公开标准为交叉验证 > 天勤 quote 为字段结构参照（tqsdk 3.10 无合约规格接口，仅行情字段）",
+    "caliber": "主口径 = 交易所基准手续费 × 加收档位4（银河期货官网公开默认，2026-12-17 起，yhqh.com.cn/col72/28158.html）。大有实付价列交叉验证锚（返还让利=用户商业条款，非策略成本）。",
+    "rules": {
+      "commission_three_way": "开/平昨/平今三分，不合并",
+      "margin_split": "多/空分列，相等也必须分别记",
+      "disagreement": "交叉对照不一致以交易所基准为锚，记入待追查不调和"
+    },
+    "pending_trace": [
+      "scripts/tqsdk_to_freqtrade.py L30 引用 symbol_info_10.csv 但全仓不存在——本表落码后建议改为引用本文件",
+      "RU 平今：交易所常规 3 元/手；历史特定主力合约临时调整（2024-354 号 RU2501 平今18元、2025-148 号 RU2509 平今6元）；当前主力 RU2705 未见特殊公告（记常规值，待最新公告复核）",
+      "AU 平今：交易所平今免收为常态；2025-136 号曾对当时主力 AU2508 平今改收20元；当前主力 au2702 按「其他月合约平今免收」框架记免收，待最新公告复核",
+      "AG 平今：交易所除 6/12 月合约外平今免收；6/12 月合约（当前 ag2706/ag2712）平今按万0.5 收，本表记 ag 平今=万0.5（保守，因回测主力可能落在 6/12 月）",
+      "tushare fut_trade_param_dce 卖方保证金率字段返回 0（接口缺陷）——long/short 用申万宏源公开保证金表交叉补（JM 12/12、M 7/7，买=卖）"
+    ]
+  },
+  "specs": {
+    "AU": {
+      "cn_name": "沪金",
+      "exchange": "SHFE",
+      "mask_pair": "BTC/USDT:USDT",
+      "multiplier": 1000,
+      "unit": "克/手",
+      "price_tick": 0.02,
+      "price_limit_pct": {"current": 0.14, "contract_text": 0.03, "source": "上期所交易参数 2026-12-30（au2701-2712 全 14%）；合约文本±3%"},
+      "margin_rate": {
+        "long": 0.16, "short": 0.16,
+        "note": "当前全合约 16%（近交割月梯度：合约文本最低4%→交割月前第一月10%→交割月15%→最后交易日前二日20%）",
+        "source": "上期所交易参数 2026-12-30"
+      },
+      "commission": {
+        "type": "fixed",
+        "open": 10.0, "close_yday": 10.0, "close_today": 0.0,
+        "special": "6/12 月合约及进入交割月前第二月的第一个交易日起 20 元/手",
+        "source": "上期发〔2025〕136号 + 上期所收费一览表 2026-02-12 + 结算参数表 2026-12-01"
+      },
+      "surcharge": {"factor": 4.0, "commission_example": "开40元/手（au06/au12 80元）", "source": "银河期货官网公司标准手续费 2026-12-17 起"},
+      "actual_fee_crosscheck": {"open": 20.07, "close": 0.06, "close_today": 0.06, "roundtrip": 20.13, "source": "大有实付价（dp 线 CONTRACT_SPECS，10-28 口径切换）"},
+      "trading_hours": {"day": [["09:00", "10:15"], ["10:30", "11:30"], ["13:30", "15:00"]], "night": [["21:00", "02:30"]], "source": "天勤 quote 2026-12-30"}
+    },
+    "AG": {
+      "cn_name": "沪银",
+      "exchange": "SHFE",
+      "mask_pair": "ETH/USDT:USDT",
+      "multiplier": 15,
+      "unit": "千克/手",
+      "price_tick": 1.0,
+      "price_limit_pct": {"current": 0.20, "near_month": 0.20, "mid": 0.17, "far": 0.14, "source": "上期所交易参数 2026-12-30（2701-2704 为20%、2705-2706 为17%、2707+ 为14%）"},
+      "margin_rate": {
+        "long": 0.16, "short": 0.16,
+        "note": "远月 16%（2707+）；2705-2706 为 19%；2701-2704 为 22%（近交割月梯度）",
+        "source": "上期所交易参数 2026-12-30"
+      },
+      "commission": {
+        "type": "ratio",
+        "open": 0.0001, "close_yday": 0.0001, "close_today": 0.0005,
+        "special": "6/12 月合约及进入交割月前第二月第一个交易日起万 0.5（平今同值）",
+        "source": "上期发〔2019〕291号 + 结算参数表 2026-12-01（多数合约 0.010‰、ag2612/2701/2702/2706 为 0.050‰）"
+      },
+      "surcharge": {"factor": 4.0, "commission_example": "开万0.4（6/12月及特殊万2）", "source": "银河期货官网公司标准手续费 2026-12-17 起"},
+      "actual_fee_crosscheck": {"open": 0.0001, "close": 0.0001, "roundtrip_note": "万0.1 返还让利价（有条件≥50万）", "source": "大有实付价（dp 线 CONTRACT_SPECS）"},
+      "trading_hours": {"day": [["09:00", "10:15"], ["10:30", "11:30"], ["13:30", "15:00"]], "night": [["21:00", "02:30"]], "source": "天勤 quote 2026-12-30"}
+    },
+    "JM": {
+      "cn_name": "焦煤",
+      "exchange": "DCE",
+      "mask_pair": "SOL/USDT:USDT",
+      "multiplier": 60,
+      "unit": "吨/手",
+      "price_tick": 0.5,
+      "price_limit_pct": {"current": 0.08, "source": "tushare fut_trade_param_dce 2026-12-29（rise_limit_rate 8%）+ 天勤实测 1468/1251=8% 交叉吻合"},
+      "margin_rate": {
+        "long": 0.12, "short": 0.12,
+        "note": "买=卖（申万公开表交叉）；tushare 卖方字段返回 0 系接口缺陷",
+        "source": "tushare fut_trade_param_dce 2026-12-29 + 申万宏源保证金表 2026-11-26"
+      },
+      "commission": {
+        "type": "ratio",
+        "open": 0.0001, "close_yday": 0.0001, "close_today": 0.0001,
+        "special": "无（平今=平昨）",
+        "source": "大商所（银河/申万公开表反推交易所基准：银河万4÷4=万1；duokongzhidao 2026-12-29 jm2705 万1 一致）"
+      },
+      "surcharge": {"factor": 4.0, "commission_example": "开万4（银河）；申万万5 作上界复核", "source": "银河期货官网 2026-12-17 / 申万宏源 2026-10-22 公示"},
+      "actual_fee_crosscheck": {"open": 0.0001, "note": "大有实付价万1（10-26 结算单实测 8.36 元/手）", "source": "dp 线 CONTRACT_SPECS"},
+      "trading_hours": {"day": [["09:00", "10:15"], ["10:30", "11:30"], ["13:30", "15:00"]], "night": [["21:00", "23:00"]], "source": "天勤 quote 2026-12-30"}
+    },
+    "SC": {
+      "cn_name": "原油",
+      "exchange": "INE",
+      "mask_pair": "BNB/USDT:USDT",
+      "multiplier": 1000,
+      "unit": "桶/手",
+      "price_tick": 0.1,
+      "price_limit_pct": {"current": 0.14, "near_month": 0.18, "source": "上期所交易参数 2026-12-30（sc2701 为 18%、sc2702+ 为 14%）"},
+      "margin_rate": {
+        "long": 0.16, "short": 0.16,
+        "note": "远月 16%（sc2702+）；sc2701 为 20%",
+        "source": "上期所交易参数 2026-12-30"
+      },
+      "commission": {
+        "type": "fixed",
+        "open": 20.0, "close_yday": 20.0, "close_today": 20.0,
+        "special": "无（平今=平昨）",
+        "source": "上期所结算参数表 2026-12-01（sc 全合约 20 元/手）"
+      },
+      "surcharge": {"factor": 4.0, "commission_example": "开80元/手（银河）；申万100元 作上界复核", "source": "银河期货官网 2026-12-17 / 申万宏源 2026-10-22 公示"},
+      "actual_fee_crosscheck": {"open": 20.04, "close": 0.03, "close_today": 0.03, "source": "大有实付价（2025-11-04 结算单 sc2512 + 用户 10-27 反馈平昨同值，dp 线 CONTRACT_SPECS）"},
+      "trading_hours": {"day": [["09:00", "10:15"], ["10:30", "11:30"], ["13:30", "15:00"]], "night": [["21:00", "02:30"]], "source": "天勤 quote 2026-12-30"}
+    },
+    "M": {
+      "cn_name": "豆粕",
+      "exchange": "DCE",
+      "mask_pair": "XRP/USDT:USDT",
+      "multiplier": 10,
+      "unit": "吨/手",
+      "price_tick": 1.0,
+      "price_limit_pct": {"current": 0.06, "source": "tushare fut_trade_param_dce 2026-12-29（6%）+ 天勤实测 3037/2695=6% 交叉吻合"},
+      "margin_rate": {
+        "long": 0.07, "short": 0.07,
+        "note": "买=卖（申万公开表交叉）；近交割月梯度（交割月前一月第15交易日起10%、交割月首日起20%）",
+        "source": "tushare fut_trade_param_dce 2026-12-29 + 申万宏源保证金表 2026-11-26"
+      },
+      "commission": {
+        "type": "fixed",
+        "open": 1.5, "close_yday": 1.5, "close_today": 1.5,
+        "special": "无（平今=平昨）",
+        "source": "大商所（duokongzhidao 2026-12-29 m2705 固定1.5元/手；银河6÷4=1.5 一致；申万7.5÷5=1.5 一致）"
+      },
+      "surcharge": {"factor": 4.0, "commission_example": "开6元/手（银河）；申万7.5元 作上界复核", "source": "银河期货官网 2026-12-17 / 申万宏源 2026-10-22 公示"},
+      "actual_fee_crosscheck": {"open": 1.51, "close": 1.51, "close_today": 1.51, "roundtrip": 3.02, "source": "大有实付价（dp 线 CONTRACT_SPECS）"},
+      "trading_hours": {"day": [["09:00", "10:15"], ["10:30", "11:30"], ["13:30", "15:00"]], "night": [["21:00", "23:00"]], "source": "天勤 quote 2026-12-30"}
+    },
+    "MA": {
+      "cn_name": "甲醇",
+      "exchange": "CZCE",
+      "mask_pair": "DOGE/USDT:USDT",
+      "multiplier": 10,
+      "unit": "吨/手",
+      "price_tick": 1.0,
+      "price_limit_pct": {"current": 0.06, "near_month": 0.08, "source": "申万宏源保证金表 2026-12-17（远月6%、MA701 近月8%）+ 天勤实测 3434/3044=6% 交叉吻合；合约文本±4%+风控办法"},
+      "margin_rate": {
+        "long": 0.07, "short": 0.07,
+        "note": "远月 7%（MA703 等）；MA701 为 9%；合约文本最低 5%",
+        "source": "申万宏源保证金表 2026-12-17（交易所保证金列）"
+      },
+      "commission": {
+        "type": "ratio",
+        "open": 0.0001, "close_yday": 0.0001, "close_today": 0.0001,
+        "special": "无（平今=平昨）",
+        "source": "郑商所（duokongzhidao 2026-12-28 MA703 万1；银河万4÷4=万1 一致）"
+      },
+      "surcharge": {"factor": 4.0, "commission_example": "开万4（银河）；申万万5 作上界复核", "source": "银河期货官网 2026-12-17 / 申万宏源 2026-10-22 公示"},
+      "actual_fee_crosscheck": {"note": "大有公示价万4=银河默认档位（未核实实付，dp 线标【公示价·未核实·待补】）", "source": "dp 线 CONTRACT_SPECS"},
+      "trading_hours": {"day": [["09:00", "10:15"], ["10:30", "11:30"], ["13:30", "15:00"]], "night": [["21:00", "23:00"]], "source": "天勤 quote 2026-12-30"}
+    },
+    "TA": {
+      "cn_name": "PTA",
+      "exchange": "CZCE",
+      "mask_pair": "ADA/USDT:USDT",
+      "multiplier": 5,
+      "unit": "吨/手",
+      "price_tick": 2.0,
+      "price_limit_pct": {"current": 0.06, "near_month": 0.08, "source": "申万宏源保证金表 2026-12-17（远月6%、TA701 近月8%）+ 天勤实测 6266/5554=6% 交叉吻合"},
+      "margin_rate": {
+        "long": 0.07, "short": 0.07,
+        "note": "远月 7%（TA703 等）；TA701 为 9%；合约文本最低 5%",
+        "source": "申万宏源保证金表 2026-12-17（交易所保证金列）"
+      },
+      "commission": {
+        "type": "fixed",
+        "open": 3.0, "close_yday": 3.0, "close_today": 0.0,
+        "special": "平今免收（郑商所政策）",
+        "source": "郑商所（duokongzhidao 2026-12-28 TA703 开3/平今0/平昨3；申万表「15元/手平今不收」÷5=3 一致）"
+      },
+      "surcharge": {"factor": 4.0, "commission_example": "开12元/手（银河，平今银河不免收）；申万15元平今不收 作参照", "source": "银河期货官网 2026-12-17 / 申万宏源 2026-10-22 公示"},
+      "actual_fee_crosscheck": {"note": "大有公示价开4元/手（未核实实付，dp 线标【公示价·未核实·待补】）", "source": "dp 线 CONTRACT_SPECS"},
+      "trading_hours": {"day": [["09:00", "10:15"], ["10:30", "11:30"], ["13:30", "15:00"]], "night": [["21:00", "23:00"]], "source": "天勤 quote 2026-12-30"}
+    },
+    "RB": {
+      "cn_name": "螺纹钢",
+      "exchange": "SHFE",
+      "mask_pair": "AVAX/USDT:USDT",
+      "multiplier": 10,
+      "unit": "吨/手",
+      "price_tick": 1.0,
+      "price_limit_pct": {"current": 0.05, "source": "上期所交易参数 2026-12-30（rb2701-2712 全 5%）+ 天勤实测 3100/2805=5% 交叉吻合"},
+      "margin_rate": {
+        "long": 0.07, "short": 0.07,
+        "note": "远月 7%（rb2702+）；rb2701 为 10%（近交割月梯度）",
+        "source": "上期所交易参数 2026-12-30"
+      },
+      "commission": {
+        "type": "ratio",
+        "open": 0.0001, "close_yday": 0.0001, "close_today": 0.0001,
+        "special": "1/5/10 月合约万1；其他月合约万0.2（上期发〔2024〕186号框架）；平今=平昨",
+        "source": "上期所收费一览表 2026-02-12（螺纹钢0.1‰）+ 结算参数表 2026-12-01（rb2703/2704 等 0.020‰、rb2705/2710 0.100‰）"
+      },
+      "surcharge": {"factor": 4.0, "commission_example": "开万0.8（rb01/05/10 万4）", "source": "银河期货官网公司标准手续费 2026-12-17 起"},
+      "actual_fee_crosscheck": {"open": 0.0001, "note": "大有实付价万1（协商降 4×——从默认 4× 降到 1×）", "source": "dp 线 CONTRACT_SPECS"},
+      "trading_hours": {"day": [["09:00", "10:15"], ["10:30", "11:30"], ["13:30", "15:00"]], "night": [["21:00", "23:00"]], "source": "天勤 quote 2026-12-30"}
+    },
+    "SA": {
+      "cn_name": "纯碱",
+      "exchange": "CZCE",
+      "mask_pair": "LINK/USDT:USDT",
+      "multiplier": 20,
+      "unit": "吨/手",
+      "price_tick": 1.0,
+      "price_limit_pct": {"current": 0.07, "source": "申万宏源保证金表 2026-12-17（7%）+ 天勤实测 1104/958=7% 交叉吻合；合约文本±4%+风控办法"},
+      "margin_rate": {
+        "long": 0.08, "short": 0.08,
+        "note": "远月 8%（SA705 等）；近交割月 SA712 为 20%；合约文本最低 5%",
+        "source": "申万宏源保证金表 2026-12-17（交易所保证金列）"
+      },
+      "commission": {
+        "type": "ratio",
+        "open": 0.0001, "close_yday": 0.0001, "close_today": 0.0001,
+        "special": "无（平今=平昨）",
+        "source": "郑商所（duokongzhidao 2026-12-28 SA705 万1；银河万4÷4=万1 一致）"
+      },
+      "surcharge": {"factor": 4.0, "commission_example": "开万4（银河）；申万万5 作上界复核", "source": "银河期货官网 2026-12-17 / 申万宏源 2026-10-22 公示"},
+      "actual_fee_crosscheck": {"note": "大有公示价万4=银河默认档位（未核实实付，dp 线标【公示价·未核实·待补】）", "source": "dp 线 CONTRACT_SPECS"},
+      "trading_hours": {"day": [["09:00", "10:15"], ["10:30", "11:30"], ["13:30", "15:00"]], "night": [["21:00", "23:00"]], "source": "天勤 quote 2026-12-30"}
+    },
+    "RU": {
+      "cn_name": "天然橡胶",
+      "exchange": "SHFE",
+      "mask_pair": "LTC/USDT:USDT",
+      "multiplier": 10,
+      "unit": "吨/手",
+      "price_tick": 5.0,
+      "price_limit_pct": {"current": 0.07, "source": "上期所交易参数 2026-12-30（ru2701-2711 全 7%）+ 天勤实测 21990/19115=7% 交叉吻合"},
+      "margin_rate": {
+        "long": 0.09, "short": 0.09,
+        "note": "远月 9%（ru2703+）；ru2701 为 10%",
+        "source": "上期所交易参数 2026-12-30"
+      },
+      "commission": {
+        "type": "fixed",
+        "open": 3.0, "close_yday": 3.0, "close_today": 3.0,
+        "special": "历史特定主力合约平今临时调整（2024-354 号 RU2501 平今18元、2025-148 号 RU2509 平今6元）；当前 RU2705 未见特殊公告，记常规平今=平昨，待最新公告复核",
+        "source": "上期所收费一览表 2026-02-12（天然橡胶3元/手）+ 结算参数表 2026-12-01（全合约3元）"
+      },
+      "surcharge": {"factor": 4.0, "commission_example": "开12元/手（银河）；申万15元 作上界复核", "source": "银河期货官网 2026-12-17 / 申万宏源 2026-10-22 公示"},
+      "actual_fee_crosscheck": {"open": 12.0, "close": 12.0, "close_today": 0.0, "note": "大有公示价（未核实实付，dp 线标【公示价·未核实·待补】；平今0=大有执行交易所免收）", "source": "dp 线 CONTRACT_SPECS"},
+      "trading_hours": {"day": [["09:00", "10:15"], ["10:30", "11:30"], ["13:30", "15:00"]], "night": [["21:00", "23:00"]], "source": "天勤 quote 2026-12-30"}
+    }
+  },
+  "sources_catalog": {
+    "shfe_prm": "上期所业务参数汇总查询 https://www.shfe.cn/reports/businessdata/prmsummary/ （交易参数 2026-12-30：保证金率+涨跌停，逐合约）",
+    "shfe_settle": "上期所每日结算参数 https://www.shfe.cn/reports/tradedata/dailyandweeklydata/ （2026-12-01：手续费率/额+保证金，逐合约）",
+    "shfe_fee_list": "上期所收费一览表 2026-02-12（xlsx，含黄金20/白银万0.5/螺纹万1/橡胶3元基准）",
+    "shfe_136": "上期发〔2025〕136号 黄金手续费调整（10/20元档+平今免收框架）",
+    "shfe_291": "上期发〔2019〕291号 黄金白银镍燃料油手续费（白银万0.1/万0.5档+平今免收）",
+    "shfe_186": "上期发〔2024〕186号 螺纹热卷手续费（1/5/10月加收档）",
+    "shfe_354_148": "上期发〔2024〕354号 RU2501 平今18元、〔2025〕148号 RU2509 平今6元",
+    "dce_tushare": "tushare fut_trade_param_dce（2026-12-29，JM/M 保证金+涨跌停官方）",
+    "dce_sywg": "申万宏源期货保证金标准表 2026-11-26（交易所保证金列交叉）",
+    "czce_sywg": "申万宏源期货保证金标准表 2026-12-17（MA/TA/SA 交易所保证金+涨跌停）",
+    "czce_contract": "郑商所期货合约文本 2024-01-04 版（乘数/tick/最低保证金5%/±4%基准）",
+    "yhqh_default": "银河期货官网公司标准手续费 2026-12-17 起 https://www.yhqh.com.cn/col72/28158.html（加收档位锚：交易所×4）",
+    "sywg_fee": "申万宏源历史手续费公示 2026-10-22 起（加收档位复核：约×5，部分平今公司优惠）",
+    "tq_quote": "天勤 quote 2026-12-30（涨跌停价/昨结算/交易时段/主力合约，字段参照层）",
+    "dpswang_actual": "大有实付价 dp-trading-system/dp_strategy/config.py CONTRACT_SPECS（交叉验证锚）"
+  }
+}
