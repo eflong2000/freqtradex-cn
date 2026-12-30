@@ -136,7 +136,7 @@ def main(zip_path: str, caliber: str = "primary", original_equity: float = 10000
     dd_pct_original = max_dd_abs / ORIGINAL_EQUITY * 100
     risk_original = [r * 100.0 / ORIGINAL_EQUITY for r in risk_abs]
     print("\n===== 名义化口径 vs 原始权益口径（龙哥 12-30 裁死限定二）=====")
-    print(f"名义化钱包: {NOMINAL_EQUITY:,.0f}（原始权益 100,000 × {NOMINAL_MULT:.4f}"
+    print(f"名义化钱包: {NOMINAL_EQUITY:,.0f}（原始权益 {ORIGINAL_EQUITY:,.0f} × {NOMINAL_MULT:.4f}"
           f"=1/7% 最小保证金率） | 折算系数 = {ORIGINAL_EQUITY / NOMINAL_EQUITY:.4f}")
     print(f"收益率:  名义口径 {profit_pct_nominal:+.2f}% → 原始口径 {profit_pct_original:+.2f}%")
     print(f"最大回撤: 名义口径 {dd_pct_nominal:.2f}% → 原始口径 {dd_pct_original:.2f}% "

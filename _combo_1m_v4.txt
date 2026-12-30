@@ -120,3 +120,158 @@ strategy.
 2026-12-30 14:47:28,561 - freqtrade.data.history.datahandlers.idatahandler - WARNING - No history for LTC/USDT:USDT, mark, 1h found. Use `freqtrade download-data` to download the data
 2026-12-30 14:48:31,425 - freqtrade.optimize.backtesting - INFO - Dataload complete. Calculating indicators
 2026-12-30 14:48:31,432 - freqtrade.optimize.backtesting - INFO - Running backtesting for Strategy ChanSmartMoneyStrategyCN
+2026-12-30 15:44:23,929 - freqtrade.optimize.backtesting - INFO - Backtesting with data from 2025-01-02 12:15:00 up to 2026-12-24 18:25:00 (721 days).
+backtest -------------------------------------------------------------------------------------------------------------------------------------------------------- 4/4           100% • 0:57:04 • 0:00:00
+backtest -------------------------------------------------------------------------------------------------------------------------------------------------------- 207722/207722 100% • 1:21:58 • 0:00:00
+2026-12-30 16:09:33,745 - freqtrade.misc - INFO - dumping json to "user_data\backtest_results\combo_1m_v4-2026-12-30_08-09-33.meta.json"
+Result for strategy ChanSmartMoneyStrategyCN
+                                                  BACKTESTING REPORT                                                   
+┌────────────────┬────────┬──────────────┬─────────────────┬──────────────┬──────────────────┬────────────────────────┐
+│           Pair │ Trades │ Avg Profit % │ Tot Profit USDT │ Tot Profit % │     Avg Duration │  Win  Draw  Loss  Win% │
+├────────────────┼────────┼──────────────┼─────────────────┼──────────────┼──────────────────┼────────────────────────┤
+│  XRP/USDT:USDT │     57 │          0.4 │       95247.095 │         0.67 │  4 days, 1:50:00 │   27     0    30  47.4 │
+│  SOL/USDT:USDT │     54 │         0.51 │       55615.534 │         0.39 │  1 day, 11:35:00 │   26     0    28  48.1 │
+│  BNB/USDT:USDT │     89 │          0.1 │       35654.408 │         0.25 │   1 day, 3:11:00 │   34     0    55  38.2 │
+│ AVAX/USDT:USDT │     36 │         0.08 │       11569.005 │         0.08 │  5 days, 2:17:00 │   17     0    19  47.2 │
+│  LTC/USDT:USDT │     51 │         0.11 │       10293.650 │         0.07 │ 2 days, 11:00:00 │   18     0    33  35.3 │
+│ LINK/USDT:USDT │     47 │        -0.06 │      -11415.471 │        -0.08 │  2 days, 6:52:00 │   16     0    31  34.0 │
+│ DOGE/USDT:USDT │     55 │        -0.06 │      -17191.013 │        -0.12 │  1 day, 15:09:00 │   18     0    37  32.7 │
+│  ADA/USDT:USDT │     43 │        -0.12 │      -20414.778 │        -0.14 │  1 day, 18:01:00 │   18     0    25  41.9 │
+│  ETH/USDT:USDT │    103 │        -0.12 │      -33019.807 │        -0.23 │         22:14:00 │   36     0    67  35.0 │
+│  BTC/USDT:USDT │     77 │        -0.03 │      -43892.605 │        -0.31 │  2 days, 5:15:00 │   33     0    44  42.9 │
+│          TOTAL │    612 │         0.07 │       82446.018 │         0.58 │  2 days, 1:26:00 │  243     0   369  39.7 │
+└────────────────┴────────┴──────────────┴─────────────────┴──────────────┴──────────────────┴────────────────────────┘
+                                             LEFT OPEN TRADES REPORT                                              
+┌───────────────┬────────┬──────────────┬─────────────────┬──────────────┬──────────────┬────────────────────────┐
+│          Pair │ Trades │ Avg Profit % │ Tot Profit USDT │ Tot Profit % │ Avg Duration │  Win  Draw  Loss  Win% │
+├───────────────┼────────┼──────────────┼─────────────────┼──────────────┼──────────────┼────────────────────────┤
+│ ETH/USDT:USDT │      1 │         -0.1 │        -154.327 │         -0.0 │      2:15:00 │    0     0     1     0 │
+│ BTC/USDT:USDT │      1 │        -0.14 │       -1099.376 │        -0.01 │      5:10:00 │    0     0     1     0 │
+│         TOTAL │      2 │        -0.12 │       -1253.703 │        -0.01 │      3:42:00 │    0     0     2     0 │
+└───────────────┴────────┴──────────────┴─────────────────┴──────────────┴──────────────┴────────────────────────┘
+                                                   ENTER TAG STATS                                                    
+┌──────────────┬─────────┬──────────────┬─────────────────┬──────────────┬──────────────────┬────────────────────────┐
+│    Enter Tag │ Entries │ Avg Profit % │ Tot Profit USDT │ Tot Profit % │     Avg Duration │  Win  Draw  Loss  Win% │
+├──────────────┼─────────┼──────────────┼─────────────────┼──────────────┼──────────────────┼────────────────────────┤
+│  smc_chan_1p │     160 │         0.28 │      143314.222 │          1.0 │ 2 days, 20:55:00 │   67     0    93  41.9 │
+│ smc_chanS_3a │     101 │         0.08 │       33264.431 │         0.23 │   1 day, 6:22:00 │   50     0    51  49.5 │
+│  smc_chan_3a │     188 │         0.04 │      -24214.725 │        -0.17 │  1 day, 23:39:00 │   70     0   118  37.2 │
+│ smc_chanS_1p │     163 │        -0.11 │      -69917.910 │        -0.49 │  1 day, 20:12:00 │   56     0   107  34.4 │
+│        TOTAL │     612 │         0.07 │       82446.018 │         0.58 │  2 days, 1:26:00 │  243     0   369  39.7 │
+└──────────────┴─────────┴──────────────┴─────────────────┴──────────────┴──────────────────┴────────────────────────┘
+                                                    EXIT REASON STATS                                                     
+┌────────────────────┬───────┬──────────────┬─────────────────┬──────────────┬──────────────────┬────────────────────────┐
+│        Exit Reason │ Exits │ Avg Profit % │ Tot Profit USDT │ Tot Profit % │     Avg Duration │  Win  Draw  Loss  Win% │
+├────────────────────┼───────┼──────────────┼─────────────────┼──────────────┼──────────────────┼────────────────────────┤
+│         bi_sell_tp │    16 │          5.9 │      368250.996 │         2.58 │ 4 days, 10:46:00 │   16     0     0   100 │
+│           seg_sell │    36 │         1.79 │      247500.691 │         1.73 │  3 days, 1:11:00 │   34     0     2  94.4 │
+│          seg_cover │     7 │         3.95 │      159174.737 │         1.11 │  3 days, 9:57:00 │    7     0     0   100 │
+│             cov_1p │    34 │         0.91 │      121204.669 │         0.85 │         16:51:00 │   33     0     1  97.1 │
+│              cov_1 │    18 │         1.56 │      115056.530 │         0.81 │ 2 days, 13:54:00 │   17     0     1  94.4 │
+│             cov_3a │     1 │         0.62 │        4841.157 │         0.03 │  8 days, 2:25:00 │    1     0     0   100 │
+│         force_exit │     2 │        -0.12 │       -1253.703 │        -0.01 │          3:42:00 │    0     0     2     0 │
+│ trailing_stop_loss │   343 │         0.02 │      -22908.525 │        -0.16 │ 2 days, 12:21:00 │  135     0   208  39.4 │
+│          stop_loss │   155 │        -1.36 │     -909420.534 │        -6.37 │         17:44:00 │    0     0   155     0 │
+│              TOTAL │   612 │         0.07 │       82446.018 │         0.58 │  2 days, 1:26:00 │  243     0   369  39.7 │
+└────────────────────┴───────┴──────────────┴─────────────────┴──────────────┴──────────────────┴────────────────────────┘
+                                                             MIXED TAG STATS                                                              
+┌──────────────┬────────────────────┬────────┬──────────────┬─────────────────┬──────────────┬──────────────────┬────────────────────────┐
+│    Enter Tag │        Exit Reason │ Trades │ Avg Profit % │ Tot Profit USDT │ Tot Profit % │     Avg Duration │  Win  Draw  Loss  Win% │
+├──────────────┼────────────────────┼────────┼──────────────┼─────────────────┼──────────────┼──────────────────┼────────────────────────┤
+│  smc_chan_1p │         bi_sell_tp │      8 │         6.32 │      219465.471 │         1.54 │  6 days, 6:58:00 │    8     0     0   100 │
+│  smc_chan_3a │         bi_sell_tp │      8 │         5.48 │      148785.525 │         1.04 │ 2 days, 14:34:00 │    8     0     0   100 │
+│  smc_chan_3a │           seg_sell │     27 │         1.32 │      125517.743 │         0.88 │   1 day, 0:51:00 │   25     0     2  92.6 │
+│  smc_chan_1p │           seg_sell │      9 │         3.22 │      121982.948 │         0.85 │  9 days, 2:12:00 │    9     0     0   100 │
+│ smc_chanS_1p │          seg_cover │      2 │         8.86 │       92674.027 │         0.65 │  9 days, 1:55:00 │    2     0     0   100 │
+│ smc_chanS_3a │             cov_1p │     30 │         0.78 │       89735.177 │         0.63 │         12:40:00 │   29     0     1  96.7 │
+│ smc_chanS_1p │              cov_1 │     12 │         1.86 │       74853.329 │         0.52 │ 2 days, 14:07:00 │   11     0     1  91.7 │
+│ smc_chanS_3a │          seg_cover │      5 │         1.98 │       66500.710 │         0.47 │   1 day, 3:34:00 │    5     0     0   100 │
+│ smc_chanS_3a │              cov_1 │      6 │         0.97 │       40203.200 │         0.28 │ 2 days, 13:30:00 │    6     0     0   100 │
+│ smc_chanS_1p │             cov_1p │      4 │         1.88 │       31469.492 │         0.22 │  2 days, 0:18:00 │    4     0     0   100 │
+│  smc_chan_1p │ trailing_stop_loss │    107 │         0.15 │       24808.296 │         0.17 │ 2 days, 18:47:00 │   50     0    57  46.7 │
+│  smc_chan_3a │ trailing_stop_loss │     89 │         0.07 │       16262.688 │         0.11 │  3 days, 1:00:00 │   37     0    52  41.6 │
+│ smc_chanS_3a │             cov_3a │      1 │         0.62 │        4841.157 │         0.03 │  8 days, 2:25:00 │    1     0     0   100 │
+│ smc_chanS_1p │ trailing_stop_loss │    106 │        -0.04 │         595.775 │          0.0 │  2 days, 2:29:00 │   39     0    67  36.8 │
+│  smc_chan_3a │         force_exit │      2 │        -0.12 │       -1253.703 │        -0.01 │          3:42:00 │    0     0     2     0 │
+│ smc_chanS_3a │ trailing_stop_loss │     41 │        -0.27 │      -64575.285 │        -0.45 │  1 day, 17:35:00 │    9     0    32  22.0 │
+│ smc_chanS_3a │          stop_loss │     18 │        -1.17 │     -103440.528 │        -0.72 │         15:33:00 │    0     0    18     0 │
+│  smc_chan_1p │          stop_loss │     36 │        -1.39 │     -222942.493 │        -1.56 │         19:39:00 │    0     0    36     0 │
+│ smc_chanS_1p │          stop_loss │     39 │        -1.58 │     -269510.534 │        -1.89 │         12:16:00 │    0     0    39     0 │
+│  smc_chan_3a │          stop_loss │     62 │        -1.27 │     -313526.978 │        -2.19 │         20:42:00 │    0     0    62     0 │
+│        TOTAL │                    │    612 │         0.07 │       82446.018 │         0.58 │  2 days, 1:26:00 │  243     0   369  39.7 │
+└──────────────┴────────────────────┴────────┴──────────────┴─────────────────┴──────────────┴──────────────────┴────────────────────────┘
+                                   SUMMARY METRICS                                    
+┌────────────────────────────────────────┬───────────────────────────────────────────┐
+│ Metric                                 │ Value                                     │
+├────────────────────────────────────────┼───────────────────────────────────────────┤
+│ Backtesting from                       │ 2025-01-02 12:15:00                       │
+│ Backtesting to                         │ 2026-12-24 18:25:00                       │
+│ Trading Mode                           │ Isolated Futures                          │
+│ Max open trades                        │ 6                                         │
+│                                        │                                           │
+│ Total/Daily Avg Trades                 │ 612 / 0.85                                │
+│ Starting balance                       │ 14285714 USDT                             │
+│ Final balance                          │ 14368160.018 USDT                         │
+│ Absolute profit                        │ 82446.018 USDT                            │
+│ Total profit %                         │ 0.58%                                     │
+│ CAGR %                                 │ 0.29%                                     │
+│ Sharpe (closed trades)                 │ 0.22                                      │
+│ Sortino (closed trades)                │ 0.40                                      │
+│ Calmar (closed trades)                 │ 0.88                                      │
+│ SQN                                    │ 0.33                                      │
+│ Mean profit p-value                    │ 0.7423                                    │
+│ Profit factor                          │ 1.05                                      │
+│ Expectancy (Ratio)                     │ 134.72 (0.03)                             │
+│ Avg. daily profit                      │ 114.35 USDT                               │
+│ Avg. stake amount                      │ 423925.252 USDT                           │
+│ Market change                          │ 10.19%                                    │
+│ Total trade volume                     │ 519076078.968 USDT                        │
+│                                        │                                           │
+│ Long / Short trades                    │ 348 / 264                                 │
+│ Long / Short profit %                  │ 0.83% / -0.26%                            │
+│ Long / Short profit USDT               │ 119099.497 / -36653.479                   │
+│                                        │                                           │
+│ Best Pair                              │ XRP/USDT:USDT 0.67%                       │
+│ Worst Pair                             │ BTC/USDT:USDT -0.31%                      │
+│ Best trade                             │ BNB/USDT:USDT 13.80%                      │
+│ Worst trade                            │ DOGE/USDT:USDT -8.41%                     │
+│ Best day                               │ 79939.707 USDT                            │
+│ Worst day                              │ -57259.342 USDT                           │
+│ Days win/draw/lose                     │ 127 / 386 / 203                           │
+│ Min/Max/Avg. Duration Winners          │ 0d 00:20 / 22d 01:00 / 2d 22:28           │
+│ Min/Max/Avg. Duration Losers           │ 0d 00:10 / 14d 11:30 / 1d 11:35           │
+│ Max Consecutive Wins / Loss            │ 9 / 11                                    │
+│ Rejected Entry signals                 │ 1                                         │
+│ Entry/Exit Timeouts                    │ 0 / 0                                     │
+│                                        │                                           │
+│ Min/Max balance (closed trades)        │ 14264653.238 USDT / 14558717.029 USDT     │
+│ Max % of account underwater            │ 1.74%                                     │
+│ Absolute drawdown                      │ 252866.85 USDT (1.74%)                    │
+│ Drawdown duration                      │ 108 days 12:45:00                         │
+│ Profit at drawdown start               │ 273003.029 USDT                           │
+│ Profit at drawdown end                 │ 20136.18 USDT                             │
+│ Drawdown start                         │ 2026-08-31 13:45:00                       │
+│ Drawdown end                           │ 2026-12-18 02:30:00                       │
+│                                        │                                           │
+│ Wallet based Metrics                   │                                           │
+│ Min/Max balance (wallet balance)       │ 14262044.757 USDT / 14566440.632 USDT     │
+│ Min/Max balance dates (wallet balance) │ 2025-01-27 02:40:00 / 2026-04-08 01:00:00 │
+│ Max % of account underwater (balance)  │ 1.78%                                     │
+│ Absolute drawdown (wallet balance)     │ 259014.962 USDT (1.78%)                   │
+│ Drawdown duration                      │ 251 days 00:15:00                         │
+│ Profit at drawdown start               │ 280726.632 USDT                           │
+│ Profit at drawdown end                 │ 21711.671 USDT                            │
+│ Drawdown start                         │ 2026-04-08 01:00:00                       │
+│ Drawdown end                           │ 2026-12-15 01:15:00                       │
+│ Sharpe (daily wallet balance)          │ 0.25                                      │
+│ Sortino (daily wallet balance)         │ 0.32                                      │
+│ Calmar (daily wallet balance)          │ 0.86                                      │
+└────────────────────────────────────────┴───────────────────────────────────────────┘
+
+Backtested 2025-01-02 12:15:00 -> 2026-12-24 18:25:00 | Max open trades : 6
+                                                                    STRATEGY SUMMARY                                                                    
+┌──────────────────────────┬────────┬──────────────┬─────────────────┬──────────────┬─────────────────┬────────────────────────┬───────────────────────┐
+│                 Strategy │ Trades │ Avg Profit % │ Tot Profit USDT │ Tot Profit % │    Avg Duration │  Win  Draw  Loss  Win% │              Drawdown │
+├──────────────────────────┼────────┼──────────────┼─────────────────┼──────────────┼─────────────────┼────────────────────────┼───────────────────────┤
+│ ChanSmartMoneyStrategyCN │    612 │         0.07 │       82446.018 │         0.58 │ 2 days, 1:26:00 │  243     0   369  39.7 │ 252866.85 USDT  1.74% │
+└──────────────────────────┴────────┴──────────────┴─────────────────┴──────────────┴─────────────────┴────────────────────────┴───────────────────────┘
