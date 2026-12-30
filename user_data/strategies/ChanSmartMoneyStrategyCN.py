@@ -169,12 +169,13 @@ class ChanSmartMoneyStrategyCN(ChanSmartMoneyStrategy):
             try:
                 sl_price = current_rate * (1 + r)
                 # 键 = pair|open_date|is_short（zip trade JSON 无 trade_id，open_date 匹配）
-                key = f"{pair}|{trade.open_date_utc:%Y-%m-%d %H:%M:%S}|{trade.is_short}"
+                od = getattr(trade, "open_date_utc", None)
+                key = f"{pair}|{od:%Y-%m-%d %H:%M:%S}|{trade.is_short}"
                 self._first_sl_by_trade.setdefault(pair, {})
                 self._first_sl_by_trade[pair].setdefault(key, sl_price)
                 with open(self._first_sl_path, "w", encoding="utf-8") as f:
                     json.dump({"pair": pair, "sl": self._first_sl_by_trade[pair]}, f)
-            except OSError:
+            except (OSError, TypeError, ValueError):
                 pass
         n = self.exit_slippage_ticks
         if r is None or n == 0 or r <= 0 or current_rate <= 0:
