@@ -21,3 +21,5 @@ user_data/_export_signals/
 
 # freqtrade 回测状态文件（每次回测覆盖写，非项目产物）
 .last_result.json
+_par_*.txt
+_s3_*.txt
