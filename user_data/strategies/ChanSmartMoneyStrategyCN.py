@@ -173,6 +173,14 @@ class ChanSmartMoneyStrategyCN(ChanSmartMoneyStrategy):
         sym = PAIR2SYM[pair]  # 未知 pair fail-loud
         lots = max_lots_for_budget(sym, current_rate, proposed_stake, side=side)
         if lots <= 0:
-            return 0.0  # 引擎「stake <= 0 → ignoring possible trade」拒绝入场
+            # 龙哥 12-30 下午修订（覆盖「lots=0 一律拒绝」）：预算不足 1 手时，
+            # 若资金够开 1 手（1 手名义 ≤ 引擎可用余额）→ 允许 1 手。
+            # 依据：大品种 AU/SC 1 手保证金 12.8万/10.7万 > 每笔预算 3 万，
+            # 硬拒绝会全排除；100 万账户开 1 手 AU（保证金 12.8% 权益）是合理仓位。
+            # 风控边界：1 手单笔风险 = 名义×止损距离，对照表如实报（AU 约 16% 权益）。
+            mult = get_multiplier(sym)
+            if current_rate * mult <= max_stake:
+                return current_rate * mult  # 1 手名义
+            return 0.0  # 1 手名义超可用余额 → 拒绝
         mult = get_multiplier(sym)
         return lots * current_rate * mult  # stake=名义（整数手），保证金占用≤proposed

@@ -352,8 +352,15 @@ class TestCustomStakeAmount(unittest.TestCase):
         self.assertLessEqual(margin_used, 30000.0)
 
     def test_AU每手保证金超proposed_拒绝0(self):
-        # 裁死造牙①：AU 800×1000×16% = 128000 > proposed 30000 → lots=0 → 返回 0
+        # 旧裁（12-30 上午）造牙①：AU 800×1000×16% = 128000 > proposed 30000
+        # 现已被龙哥下午修订覆盖：预算不足 1 手时若资金够 → 允许 1 手。
+        # 本条改验证修订后行为：max_stake 充足时 AU 开 1 手（名义 800000）。
         got = self._stake("AU", 800.0, 30000.0)
+        self.assertAlmostEqual(got, 1 * 800 * 1000)
+
+    def test_AU一手名义超余额_拒绝0(self):
+        # 修订边界：1 手名义 80 万 > max_stake 60 万 → 仍拒绝
+        got = self._stake("AU", 800.0, 30000.0, max_stake=600000.0)
         self.assertEqual(got, 0.0)
 
     def test_M刚好一手_占用不超proposed(self):
