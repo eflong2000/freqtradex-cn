@@ -38,7 +38,7 @@ def _beijing_date(ts: str) -> str:
     return d.strftime("%Y-%m-%d")
 
 
-def main(zip_path: str, caliber: str = "primary") -> int:
+def main(zip_path: str, caliber: str = "primary", original_equity: float = 1000000.0) -> int:
     zp = Path(zip_path)
     with zipfile.ZipFile(zp) as z:
         main_name = [n for n in z.namelist() if n.endswith(".json") and "_config" not in n][0]
@@ -101,7 +101,7 @@ def main(zip_path: str, caliber: str = "primary") -> int:
     # 口径声明（第 13 轮 P1-3 修）：回撤为 realized-equity 曲线（逐笔已平仓 net
     #   累积），不含持仓期逐 bar 浮亏/止损路径——真 MDD 需逐 bar 重建（挂账）。
     #   单笔风险 = |open − initial_stop_loss_abs| × amount（名义），/原始权益。
-    ORIGINAL_EQUITY = 100000.0
+    ORIGINAL_EQUITY = original_equity
     NOMINAL_EQUITY = ORIGINAL_EQUITY * NOMINAL_MULT
     # equity 曲线（CN 主口径逐笔累积）
     equity = []
@@ -175,5 +175,7 @@ if __name__ == "__main__":
     ap.add_argument("zip_path")
     ap.add_argument("--caliber", default="primary",
                     choices=["primary", "exchange_base", "surcharge4x"])
+    ap.add_argument("--equity", type=float, default=1000000.0,
+                    help="原始权益（龙哥 12-30 令本金 100 万）")
     args = ap.parse_args()
-    sys.exit(main(args.zip_path, args.caliber))
+    sys.exit(main(args.zip_path, args.caliber, args.equity))
