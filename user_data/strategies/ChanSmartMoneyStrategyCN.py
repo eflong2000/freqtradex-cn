@@ -161,11 +161,15 @@ class ChanSmartMoneyStrategyCN(ChanSmartMoneyStrategy):
         推价方向：多头止损卖出卖便宜 → 止损价下推 N×tick；空头止损买入买贵 →
         止损价上推 N×tick。比率增量 = N×tick/current_rate×leverage（多空同式）。
         边界：r<=0（立即离场信号）不推价。
-        after_fill=True 时记录「进场后首张止损单」价（用户 12-30 14:47 口径：
+        首次调用记录「进场后首张止损单」价（用户 12-30 14:47 口径：
         单笔风险=止损单被触发的亏损金额）→ sidecar 供 cn_cost_restate 重算。"""
         r = super().custom_stoploss(pair, trade, current_time, current_rate,
                                     current_profit, after_fill, **kwargs)
-        if after_fill and r is not None and -0.99 < r < 0:
+        # 首张止损单记录（用户 12-30 14:47 口径：单笔风险=进场后止损单触发亏损）。
+        # 注：引擎 _ft_stop_uses_after_fill=False 默认跳过 after_fill 调用（不改，
+        # 避免交易行为变化）——首张止损单取「进场后首次 custom_stoploss 调用」值
+        # （首根 bar 的结构止损），与 after_fill 语义差一根 bar，如实标注。
+        if r is not None and -0.99 < r < 0:
             try:
                 sl_price = current_rate * (1 + r)
                 # 键 = pair|open_date|is_short（zip trade JSON 无 trade_id，open_date 匹配）
