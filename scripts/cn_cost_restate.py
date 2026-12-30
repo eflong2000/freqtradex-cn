@@ -38,7 +38,8 @@ def _beijing_date(ts: str) -> str:
     return d.strftime("%Y-%m-%d")
 
 
-def main(zip_path: str, caliber: str = "primary", original_equity: float = 1000000.0) -> int:
+def main(zip_path: str, caliber: str = "primary", original_equity: float = 1000000.0,
+         first_sl_dir: str = "") -> int:
     zp = Path(zip_path)
     with zipfile.ZipFile(zp) as z:
         main_name = [n for n in z.namelist() if n.endswith(".json") and "_config" not in n][0]
@@ -94,21 +95,34 @@ def main(zip_path: str, caliber: str = "primary", original_equity: float = 10000
           f"{'CN更乐观' if total_net_cn > total_net_eng else 'CN更保守'}——"
           f"引擎单值费率对固定额品种价格漂移的失真方向）")
 
-    # ---- 风险约束折算（龙哥 12-30 裁死 P1-1②限定二）----
+    # ---- 风险约束折算（龙哥 12-30 裁死 P1-1②限定二 + 用户 12-30 14:47 口径）----
     # 名义化口径 vs 原始权益口径对照表：折算系数 = 原始权益/名义化钱包 = 0.07。
     # 绝对盈亏是真实名义盈亏不折算；比率指标（收益率/回撤）按原始权益重锚。
     # 原始口径回撤超 20%（阶段 0 约束）即判不通过。
     # 口径声明（第 13 轮 P1-3 修）：回撤为 realized-equity 曲线（逐笔已平仓 net
     #   累积），不含持仓期逐 bar 浮亏/止损路径——真 MDD 需逐 bar 重建（挂账）。
-    #   单笔风险 = |open − initial_stop_loss_abs| × amount（名义），/原始权益。
+    # 单笔风险主口径（用户 12-30 14:47）：进场后首张止损单触发亏损 =
+    #   |open − sl_price| × amount（sl_price 来自策略 sidecar _first_sl_*.json
+    #   的 after_fill 首值）；initial_stop_loss_abs（−20% 静态占位）仅作极端值参考。
     ORIGINAL_EQUITY = original_equity
     NOMINAL_EQUITY = ORIGINAL_EQUITY * NOMINAL_MULT
+    # 读 sidecar：pair → trade_id → 首张止损单价
+    first_sl: dict = {}
+    if first_sl_dir:
+        p = Path(first_sl_dir)
+        for f in p.glob("_first_sl_*.json"):
+            try:
+                d = json.loads(f.read_text(encoding="utf-8"))
+                first_sl.setdefault(d.get("pair", ""), {}).update(d.get("sl", {}))
+            except (OSError, json.JSONDecodeError):
+                continue
     # equity 曲线（CN 主口径逐笔累积）
     equity = []
     running = NOMINAL_EQUITY
     peak = running
     max_dd_abs = 0.0
-    risk_abs = []  # 单笔风险（名义金额，止损距离×数量）
+    risk_sl_abs = []  # 单笔风险·首张止损单口径（用户 14:47 主口径）
+    risk_static_abs = []  # 单笔风险·−20% 静态占位参考（极端值）
     worst_profit = []  # 已实现单笔亏损（对比参考）
     for t in trades:
         sym = SYM_OF.get(t["pair"])
@@ -124,38 +138,54 @@ def main(zip_path: str, caliber: str = "primary", original_equity: float = 10000
         peak = max(peak, running)
         max_dd_abs = max(max_dd_abs, peak - running)
         equity.append(running)
-        # P1-3 修：单笔风险 = 止损距离 × 数量（名义金额），非止损价本身
-        sl_abs = float(t.get("initial_stop_loss_abs") or 0.0)
-        if sl_abs > 0:
-            dist = abs(float(t["open_rate"]) - sl_abs)
-            risk_abs.append(dist * float(t["amount"]))
+        amt = float(t["amount"])
+        op = float(t["open_rate"])
+        # 主口径：首张止损单（sidecar 键 = pair|open_date|is_short）
+        sl_key = f"{t['pair']}|{str(t['open_date'])[:19]}|{t.get('is_short', False)}"
+        sl = first_sl.get(t["pair"], {}).get(sl_key)
+        if sl:
+            risk_sl_abs.append(abs(op - float(sl)) * amt)
+        # 参考口径：−20% 静态占位
+        sl_static = float(t.get("initial_stop_loss_abs") or 0.0)
+        if sl_static > 0:
+            risk_static_abs.append(abs(op - sl_static) * amt)
         worst_profit.append(net)
     profit_pct_nominal = total_net_cn / NOMINAL_EQUITY * 100
     profit_pct_original = total_net_cn / ORIGINAL_EQUITY * 100
     dd_pct_nominal = max_dd_abs / NOMINAL_EQUITY * 100
     dd_pct_original = max_dd_abs / ORIGINAL_EQUITY * 100
-    risk_original = [r * 100.0 / ORIGINAL_EQUITY for r in risk_abs]
+    risk_sl_original = [r * 100.0 / ORIGINAL_EQUITY for r in risk_sl_abs]
+    risk_static_original = [r * 100.0 / ORIGINAL_EQUITY for r in risk_static_abs]
     print("\n===== 名义化口径 vs 原始权益口径（龙哥 12-30 裁死限定二）=====")
     print(f"名义化钱包: {NOMINAL_EQUITY:,.0f}（原始权益 {ORIGINAL_EQUITY:,.0f} × {NOMINAL_MULT:.4f}"
           f"=1/7% 最小保证金率） | 折算系数 = {ORIGINAL_EQUITY / NOMINAL_EQUITY:.4f}")
     print(f"收益率:  名义口径 {profit_pct_nominal:+.2f}% → 原始口径 {profit_pct_original:+.2f}%")
     print(f"最大回撤: 名义口径 {dd_pct_nominal:.2f}% → 原始口径 {dd_pct_original:.2f}% "
           f"（realized-equity 口径，不含持仓浮亏——真 MDD 逐 bar 重建挂账）")
-    if risk_original:
-        print(f"单笔风险（|open−止损|×数量/原始权益): min {min(risk_original):.2f}% / "
-              f"median {sorted(risk_original)[len(risk_original)//2]:.2f}% / "
-              f"max {max(risk_original):.2f}%")
+    if risk_sl_original:
+        print(f"单笔风险·首张止损单口径（用户 14:47 主口径，|open−首止损|×数量/原始权益）: "
+              f"min {min(risk_sl_original):.2f}% / median "
+              f"{sorted(risk_sl_original)[len(risk_sl_original)//2]:.2f}% / "
+              f"max {max(risk_sl_original):.2f}%")
+    elif risk_static_original:
+        print("[提示] sidecar 未采集到首张止损单（旧 zip 无 sidecar）——单笔风险暂用 −20% "
+              "静态占位参考；重跑后自动切主口径")
+    if risk_static_original:
+        print(f"单笔风险·−20% 静态占位参考（极端值）: max {max(risk_static_original):.2f}%")
     if worst_profit:
         wp = min(worst_profit)
         print(f"最差已实现单笔 net: {wp:,.2f} 元（{wp / ORIGINAL_EQUITY * 100:+.2f}% "
               f"原权益）——对比阶段0「每笔限亏1~2万」与 Phase3「单笔风险≤1.5%」")
-    # 判定（裁示限定二原文）：原始口径回撤 ≤20%；单笔风险按阶段0约束另报
+    # 判定分列（小尼第 14 轮 P1-5 修）：回撤 20% 与单笔风险 2%/1.5% 分列，不混用阈值
     verdict = "PASS" if dd_pct_original <= 20.0 else "FAIL"
-    print(f"[风控判据] 原始口径 realized-回撤 {dd_pct_original:.2f}% ≤ 20%（阶段 0 约束）→ {verdict}")
-    if risk_original and max(risk_original) > 20.0:
-        print(f"[风控警示] 单笔风险 max {max(risk_original):.2f}% 原权益 > 阶段0"
-              f"「每笔限亏1~2万」上限——仓位与止损组合超风控底线，需报裁调整"
-              f"（proposed 下调或止损收紧，勿自行改制度）")
+    print(f"[风控判据·回撤] 原始口径 realized-回撤 {dd_pct_original:.2f}% ≤ 20%（阶段 0 约束）→ {verdict}")
+    if risk_sl_original:
+        rr = max(risk_sl_original)
+        over_s0 = rr > 2.0  # 阶段0：单笔风险额2%=每笔限亏1~2万（100万×2%=2万）
+        over_p3 = rr > 1.5  # Phase3 流水线设计：单笔风险≤1.5%
+        tag = "FAIL" if over_s0 else "PASS"
+        print(f"[风控判据·单笔风险] max {rr:.2f}% 原始权益：阶段0 2%（每笔限亏≤2万）→ {tag}；"
+              f"Phase3 ≤1.5% → {'FAIL' if over_p3 else 'PASS'}")
     return 0 if verdict == "PASS" else 1
 
 
@@ -177,5 +207,7 @@ if __name__ == "__main__":
                     choices=["primary", "exchange_base", "surcharge4x"])
     ap.add_argument("--equity", type=float, default=1000000.0,
                     help="原始权益（龙哥 12-30 令本金 100 万）")
+    ap.add_argument("--first-sl-dir", default="user_data/backtest_results",
+                    help="首张止损单 sidecar 目录（策略 after_fill 记录 _first_sl_*.json）")
     args = ap.parse_args()
-    sys.exit(main(args.zip_path, args.caliber, args.equity))
+    sys.exit(main(args.zip_path, args.caliber, args.equity, args.first_sl_dir))

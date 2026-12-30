@@ -23,3 +23,8 @@ user_data/_export_signals/
 .last_result.json
 _par_*.txt
 _s3_*.txt
+
+# 组合回测日志（12-30 第14轮 git 污染清理）
+_combo_*.txt
+_debug_*.log
+_first_sl_*.json

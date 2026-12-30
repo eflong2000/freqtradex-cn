@@ -14,6 +14,9 @@
 """
 from ChanSmartMoneyStrategy import ChanSmartMoneyStrategy
 
+import json
+import os
+
 from cn_cost import get_margin_rate, get_multiplier, get_price_tick, max_lots_for_budget
 
 # 伪装 pair → 品种 反查（与 scripts/tqsdk_to_freqtrade.py CN_MASK_MAP 镜像，改动须同步两处）
@@ -37,6 +40,15 @@ class ChanSmartMoneyStrategyCN(ChanSmartMoneyStrategy):
 
     # 国内期货无 BTC 市场锚：不加载 informative pair，_add_btc_regime 直写中性列
     market_anchor_pair = None
+
+    def __init__(self, config):
+        super().__init__(config)
+        # 用户 12-30 14:47 口径：单笔风险=进场后首张止损单触发亏损。
+        # after_fill 首次 custom_stoploss 记录（pair → trade_id → 止损绝对价），
+        # 每进程独立 sidecar（pid 区分，供并行回测多进程互不覆盖）。
+        self._first_sl_by_trade = {}
+        self._first_sl_path = os.path.join(
+            "user_data/backtest_results", f"_first_sl_{os.getpid()}.json")
 
     # killzone 中性化（龙哥 12-27 裁：临时禁用优先于错位使用）——
     # 上游 killzone_hours=(7,8,13,14,15,16) UTC 为伦敦/纽约开盘时段，与国内交易时段
@@ -148,9 +160,22 @@ class ChanSmartMoneyStrategyCN(ChanSmartMoneyStrategy):
         约 89.7% 出场）不走 custom_exit_price → 滑点在此推价。
         推价方向：多头止损卖出卖便宜 → 止损价下推 N×tick；空头止损买入买贵 →
         止损价上推 N×tick。比率增量 = N×tick/current_rate×leverage（多空同式）。
-        边界：r<=0（立即离场信号）不推价。"""
+        边界：r<=0（立即离场信号）不推价。
+        after_fill=True 时记录「进场后首张止损单」价（用户 12-30 14:47 口径：
+        单笔风险=止损单被触发的亏损金额）→ sidecar 供 cn_cost_restate 重算。"""
         r = super().custom_stoploss(pair, trade, current_time, current_rate,
                                     current_profit, after_fill, **kwargs)
+        if after_fill and r is not None and -0.99 < r < 0:
+            try:
+                sl_price = current_rate * (1 + r)
+                # 键 = pair|open_date|is_short（zip trade JSON 无 trade_id，open_date 匹配）
+                key = f"{pair}|{trade.open_date_utc:%Y-%m-%d %H:%M:%S}|{trade.is_short}"
+                self._first_sl_by_trade.setdefault(pair, {})
+                self._first_sl_by_trade[pair].setdefault(key, sl_price)
+                with open(self._first_sl_path, "w", encoding="utf-8") as f:
+                    json.dump({"pair": pair, "sl": self._first_sl_by_trade[pair]}, f)
+            except OSError:
+                pass
         n = self.exit_slippage_ticks
         if r is None or n == 0 or r <= 0 or current_rate <= 0:
             return r
