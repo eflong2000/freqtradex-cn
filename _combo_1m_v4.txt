@@ -1,0 +1,122 @@
+2026-12-30 14:47:14,115 - freqtrade - INFO - freqtrade 2026.11
+2026-12-30 14:47:15,381 - numexpr.utils - INFO - NumExpr defaulting to 16 threads.
+2026-12-30 14:47:25,478 - freqtrade.configuration.load_config - INFO - Using config: user_data/configs/config_futures_cn.json ...
+2026-12-30 14:47:25,487 - freqtrade.loggers - INFO - Enabling colorized output.
+2026-12-30 14:47:25,489 - freqtrade.loggers - INFO - Logfile configured
+2026-12-30 14:47:25,489 - freqtrade.loggers - INFO - Verbosity set to 0
+2026-12-30 14:47:25,491 - freqtrade.configuration.configuration - INFO - Parameter -i/--timeframe detected ... Using timeframe: 5m ...
+2026-12-30 14:47:25,494 - freqtrade.configuration.configuration - INFO - Using max_open_trades: 6 ...
+2026-12-30 14:47:25,495 - freqtrade.configuration.configuration - INFO - Parameter --timerange detected: 20250101-20261225 ...
+2026-12-30 14:47:25,500 - freqtrade.configuration.configuration - INFO - Using user-data directory: C:\Users\win10\Hermes-Agent\freqtradex-cn\user_data ...
+2026-12-30 14:47:25,503 - freqtrade.configuration.configuration - INFO - Using data directory: C:\Users\win10\Hermes-Agent\freqtradex-cn\user_data\data\binanceusdm ...
+2026-12-30 14:47:25,505 - freqtrade.configuration.configuration - INFO - Using user_data/backtest_results/combo_1m_v4 as backtest directory ...
+2026-12-30 14:47:25,506 - freqtrade.configuration.configuration - INFO - Parameter --cache=none detected ...
+2026-12-30 14:47:25,508 - freqtrade.configuration.configuration - INFO - Filter trades by timerange: 20250101-20261225
+2026-12-30 14:47:25,511 - freqtrade.exchange.check_exchange - INFO - Checking exchange...
+2026-12-30 14:47:25,558 - freqtrade.exchange.check_exchange - INFO - Exchange "binanceusdm" is officially supported by the Freqtrade development team.
+2026-12-30 14:47:25,560 - freqtrade.configuration.configuration - INFO - Using pairlist from configuration.
+2026-12-30 14:47:25,562 - freqtrade.configuration.config_validation - INFO - Validating configuration ...
+2026-12-30 14:47:25,571 - freqtrade.commands.optimize_commands - INFO - Starting freqtrade in Backtesting mode
+2026-12-30 14:47:25,576 - freqtrade.exchange.exchange - INFO - Instance is running with dry_run enabled
+2026-12-30 14:47:25,578 - freqtrade.exchange.exchange - INFO - Using CCXT 4.5.99
+2026-12-30 14:47:25,579 - freqtrade.exchange.exchange - INFO - Applying additional ccxt config: {'options': {'defaultType': 'swap'}, 'timeout': 30000}
+2026-12-30 14:47:25,593 - freqtrade.exchange.exchange - INFO - Applying additional ccxt config: {'options': {'defaultType': 'swap'}, 'timeout': 30000, 'aiohttp_proxy': 'http://127.0.0.1:7890'}
+2026-12-30 14:47:25,615 - freqtrade.exchange.exchange - INFO - Using Exchange "Binance USDⓈ-M"
+2026-12-30 14:47:27,128 - freqtrade.resolvers.exchange_resolver - INFO - Using resolved exchange class 'Binanceusdm' ...
+2026-12-30 14:47:27,222 - freqtrade.resolvers.iresolver - INFO - Using resolved strategy ChanSmartMoneyStrategyCN from 
+'C:\Users\win10\Hermes-Agent\freqtradex-cn\user_data\strategies\ChanSmartMoneyStrategyCN.py'...
+2026-12-30 14:47:27,224 - freqtrade.strategy.hyper - INFO - Found no parameter file.
+2026-12-30 14:47:27,225 - freqtrade.resolvers.strategy_resolver - INFO - Override strategy 'timeframe' with value from the configuration: 5m.
+2026-12-30 14:47:27,227 - freqtrade.resolvers.strategy_resolver - INFO - Override strategy 'stake_currency' with value from the configuration: USDT.
+2026-12-30 14:47:27,227 - freqtrade.resolvers.strategy_resolver - INFO - Override strategy 'stake_amount' with value from the configuration: 30000.
+2026-12-30 14:47:27,228 - freqtrade.resolvers.strategy_resolver - INFO - Override strategy 'unfilledtimeout' with value from the configuration: {'entry': 10, 'exit': 10, 'exit_timeout_count': 0, 
+'unit': 'minutes'}.
+2026-12-30 14:47:27,229 - freqtrade.resolvers.strategy_resolver - INFO - Override strategy 'max_open_trades' with value from the configuration: 6.
+2026-12-30 14:47:27,230 - freqtrade.resolvers.strategy_resolver - INFO - Strategy using minimal_roi: {'0': 100}
+2026-12-30 14:47:27,231 - freqtrade.resolvers.strategy_resolver - INFO - Strategy using timeframe: 5m
+2026-12-30 14:47:27,232 - freqtrade.resolvers.strategy_resolver - INFO - Strategy using stoploss: -0.2
+2026-12-30 14:47:27,233 - freqtrade.resolvers.strategy_resolver - INFO - Strategy using trailing_stop: False
+2026-12-30 14:47:27,233 - freqtrade.resolvers.strategy_resolver - INFO - Strategy using trailing_stop_positive_offset: 0.0
+2026-12-30 14:47:27,234 - freqtrade.resolvers.strategy_resolver - INFO - Strategy using trailing_only_offset_is_reached: False
+2026-12-30 14:47:27,235 - freqtrade.resolvers.strategy_resolver - INFO - Strategy using use_custom_stoploss: True
+2026-12-30 14:47:27,236 - freqtrade.resolvers.strategy_resolver - INFO - Strategy using process_only_new_candles: True
+2026-12-30 14:47:27,236 - freqtrade.resolvers.strategy_resolver - INFO - Strategy using order_types: {'entry': 'limit', 'exit': 'limit', 'emergency_exit': 'market', 'stoploss': 'market', 
+'stoploss_on_exchange': False}
+2026-12-30 14:47:27,238 - freqtrade.resolvers.strategy_resolver - INFO - Strategy using order_time_in_force: {'entry': 'GTC', 'exit': 'GTC'}
+2026-12-30 14:47:27,238 - freqtrade.resolvers.strategy_resolver - INFO - Strategy using stake_currency: USDT
+2026-12-30 14:47:27,239 - freqtrade.resolvers.strategy_resolver - INFO - Strategy using stake_amount: 30000
+2026-12-30 14:47:27,240 - freqtrade.resolvers.strategy_resolver - INFO - Strategy using startup_candle_count: 999
+2026-12-30 14:47:27,241 - freqtrade.resolvers.strategy_resolver - INFO - Strategy using unfilledtimeout: {'entry': 10, 'exit': 10, 'exit_timeout_count': 0, 'unit': 'minutes'}
+2026-12-30 14:47:27,242 - freqtrade.resolvers.strategy_resolver - INFO - Strategy using use_exit_signal: True
+2026-12-30 14:47:27,242 - freqtrade.resolvers.strategy_resolver - INFO - Strategy using exit_profit_only: False
+2026-12-30 14:47:27,244 - freqtrade.resolvers.strategy_resolver - INFO - Strategy using ignore_roi_if_entry_signal: False
+2026-12-30 14:47:27,245 - freqtrade.resolvers.strategy_resolver - INFO - Strategy using exit_profit_offset: 0.0
+2026-12-30 14:47:27,246 - freqtrade.resolvers.strategy_resolver - INFO - Strategy using disable_dataframe_checks: False
+2026-12-30 14:47:27,248 - freqtrade.resolvers.strategy_resolver - INFO - Strategy using ignore_buying_expired_candle_after: 0
+2026-12-30 14:47:27,249 - freqtrade.resolvers.strategy_resolver - INFO - Strategy using position_adjustment_enable: True
+2026-12-30 14:47:27,250 - freqtrade.resolvers.strategy_resolver - INFO - Strategy using max_entry_position_adjustment: -1
+2026-12-30 14:47:27,251 - freqtrade.resolvers.strategy_resolver - INFO - Strategy using max_open_trades: 6
+2026-12-30 14:47:27,252 - freqtrade.configuration.config_validation - INFO - Validating configuration ...
+2026-12-30 14:47:27,286 - freqtrade.resolvers.iresolver - INFO - Using resolved pairlist StaticPairList from 
+'C:\Users\win10\Hermes-Agent\freqtradex-cn\.venv\Lib\site-packages\freqtrade\plugins\pairlist\StaticPairList.py'...
+2026-12-30 14:47:27,295 - freqtrade.optimize.backtesting - INFO - Using fee 0.0063% from config.
+2026-12-30 14:47:27,297 - freqtrade.exchange.exchange - WARNING - Using 3 calls to get OHLCV. This can result in slower operations for the bot. Please check if you really need 999 candles for your 
+strategy.
+2026-12-30 14:47:27,412 - freqtrade.data.history.datahandlers.idatahandler - WARNING - BTC/USDT:USDT, futures, 5m, data starts at 2024-12-30 01:00:00
+2026-12-30 14:47:27,414 - freqtrade.data.history.datahandlers.idatahandler - WARNING - BTC/USDT:USDT, futures, 5m, data ends at 2026-12-24 18:25:00
+2026-12-30 14:47:27,504 - freqtrade.data.converter.converter - INFO - Missing data fillup for BTC/USDT:USDT, 5m: before: 52356 - after: 208722 - 298.66%
+2026-12-30 14:47:27,533 - freqtrade.data.history.datahandlers.idatahandler - WARNING - ETH/USDT:USDT, futures, 5m, data starts at 2024-12-30 01:00:00
+2026-12-30 14:47:27,535 - freqtrade.data.history.datahandlers.idatahandler - WARNING - ETH/USDT:USDT, futures, 5m, data ends at 2026-12-24 18:25:00
+2026-12-30 14:47:27,552 - freqtrade.data.history.datahandlers.idatahandler - INFO - Price jump in ETH/USDT:USDT, 5m, futures between two candles of 12.99% detected.
+2026-12-30 14:47:27,630 - freqtrade.data.converter.converter - INFO - Missing data fillup for ETH/USDT:USDT, 5m: before: 52332 - after: 208722 - 298.84%
+2026-12-30 14:47:27,651 - freqtrade.data.history.datahandlers.idatahandler - WARNING - SOL/USDT:USDT, futures, 5m, data starts at 2024-12-30 01:00:00
+2026-12-30 14:47:27,652 - freqtrade.data.history.datahandlers.idatahandler - WARNING - SOL/USDT:USDT, futures, 5m, data ends at 2026-12-24 14:55:00
+2026-12-30 14:47:27,658 - freqtrade.data.history.datahandlers.idatahandler - INFO - Price jump in SOL/USDT:USDT, 5m, futures between two candles of 15.13% detected.
+2026-12-30 14:47:27,722 - freqtrade.data.converter.converter - INFO - Missing data fillup for SOL/USDT:USDT, 5m: before: 32802 - after: 208680 - 536.18%
+2026-12-30 14:47:27,746 - freqtrade.data.history.datahandlers.idatahandler - WARNING - BNB/USDT:USDT, futures, 5m, data starts at 2024-12-30 01:00:00
+2026-12-30 14:47:27,748 - freqtrade.data.history.datahandlers.idatahandler - WARNING - BNB/USDT:USDT, futures, 5m, data ends at 2026-12-24 18:25:00
+2026-12-30 14:47:27,761 - freqtrade.data.history.datahandlers.idatahandler - INFO - Price jump in BNB/USDT:USDT, 5m, futures between two candles of 12.96% detected.
+2026-12-30 14:47:27,824 - freqtrade.data.converter.converter - INFO - Missing data fillup for BNB/USDT:USDT, 5m: before: 51996 - after: 208722 - 301.42%
+2026-12-30 14:47:27,848 - freqtrade.data.history.datahandlers.idatahandler - WARNING - XRP/USDT:USDT, futures, 5m, data starts at 2024-12-30 01:00:00
+2026-12-30 14:47:27,849 - freqtrade.data.history.datahandlers.idatahandler - WARNING - XRP/USDT:USDT, futures, 5m, data ends at 2026-12-24 14:55:00
+2026-12-30 14:47:27,935 - freqtrade.data.converter.converter - INFO - Missing data fillup for XRP/USDT:USDT, 5m: before: 32802 - after: 208680 - 536.18%
+2026-12-30 14:47:27,949 - freqtrade.data.history.datahandlers.idatahandler - WARNING - DOGE/USDT:USDT, futures, 5m, data starts at 2024-12-30 01:00:00
+2026-12-30 14:47:27,950 - freqtrade.data.history.datahandlers.idatahandler - WARNING - DOGE/USDT:USDT, futures, 5m, data ends at 2026-12-24 14:55:00
+2026-12-30 14:47:27,959 - freqtrade.data.history.datahandlers.idatahandler - INFO - Price jump in DOGE/USDT:USDT, 5m, futures between two candles of 14.82% detected.
+2026-12-30 14:47:28,030 - freqtrade.data.converter.converter - INFO - Missing data fillup for DOGE/USDT:USDT, 5m: before: 32730 - after: 208680 - 537.58%
+2026-12-30 14:47:28,053 - freqtrade.data.history.datahandlers.idatahandler - WARNING - ADA/USDT:USDT, futures, 5m, data starts at 2024-12-30 01:00:00
+2026-12-30 14:47:28,055 - freqtrade.data.history.datahandlers.idatahandler - WARNING - ADA/USDT:USDT, futures, 5m, data ends at 2026-12-24 14:55:00
+2026-12-30 14:47:28,070 - freqtrade.data.history.datahandlers.idatahandler - INFO - Price jump in ADA/USDT:USDT, 5m, futures between two candles of 10.19% detected.
+2026-12-30 14:47:28,137 - freqtrade.data.converter.converter - INFO - Missing data fillup for ADA/USDT:USDT, 5m: before: 32802 - after: 208680 - 536.18%
+2026-12-30 14:47:28,158 - freqtrade.data.history.datahandlers.idatahandler - WARNING - AVAX/USDT:USDT, futures, 5m, data starts at 2024-12-30 01:00:00
+2026-12-30 14:47:28,160 - freqtrade.data.history.datahandlers.idatahandler - WARNING - AVAX/USDT:USDT, futures, 5m, data ends at 2026-12-24 14:55:00
+2026-12-30 14:47:28,244 - freqtrade.data.converter.converter - INFO - Missing data fillup for AVAX/USDT:USDT, 5m: before: 32802 - after: 208680 - 536.18%
+2026-12-30 14:47:28,269 - freqtrade.data.history.datahandlers.idatahandler - WARNING - LINK/USDT:USDT, futures, 5m, data starts at 2024-12-30 01:00:00
+2026-12-30 14:47:28,271 - freqtrade.data.history.datahandlers.idatahandler - WARNING - LINK/USDT:USDT, futures, 5m, data ends at 2026-12-24 14:55:00
+2026-12-30 14:47:28,360 - freqtrade.data.converter.converter - INFO - Missing data fillup for LINK/USDT:USDT, 5m: before: 32802 - after: 208680 - 536.18%
+2026-12-30 14:47:28,382 - freqtrade.data.history.datahandlers.idatahandler - WARNING - LTC/USDT:USDT, futures, 5m, data starts at 2024-12-30 01:00:00
+2026-12-30 14:47:28,385 - freqtrade.data.history.datahandlers.idatahandler - WARNING - LTC/USDT:USDT, futures, 5m, data ends at 2026-12-24 14:55:00
+2026-12-30 14:47:28,465 - freqtrade.data.converter.converter - INFO - Missing data fillup for LTC/USDT:USDT, 5m: before: 32802 - after: 208680 - 536.18%
+2026-12-30 14:47:28,497 - freqtrade.optimize.backtesting - INFO - Loading data from 2024-12-30 01:00:00 up to 2026-12-24 18:25:00 (724 days).
+2026-12-30 14:47:28,501 - freqtrade.data.history.datahandlers.idatahandler - WARNING - No history for BTC/USDT:USDT, funding_rate, 1h found. Use `freqtrade download-data` to download the data
+2026-12-30 14:47:28,506 - freqtrade.data.history.datahandlers.idatahandler - WARNING - No history for ETH/USDT:USDT, funding_rate, 1h found. Use `freqtrade download-data` to download the data
+2026-12-30 14:47:28,510 - freqtrade.data.history.datahandlers.idatahandler - WARNING - No history for SOL/USDT:USDT, funding_rate, 1h found. Use `freqtrade download-data` to download the data
+2026-12-30 14:47:28,512 - freqtrade.data.history.datahandlers.idatahandler - WARNING - No history for BNB/USDT:USDT, funding_rate, 1h found. Use `freqtrade download-data` to download the data
+2026-12-30 14:47:28,514 - freqtrade.data.history.datahandlers.idatahandler - WARNING - No history for XRP/USDT:USDT, funding_rate, 1h found. Use `freqtrade download-data` to download the data
+2026-12-30 14:47:28,517 - freqtrade.data.history.datahandlers.idatahandler - WARNING - No history for DOGE/USDT:USDT, funding_rate, 1h found. Use `freqtrade download-data` to download the data
+2026-12-30 14:47:28,520 - freqtrade.data.history.datahandlers.idatahandler - WARNING - No history for ADA/USDT:USDT, funding_rate, 1h found. Use `freqtrade download-data` to download the data
+2026-12-30 14:47:28,525 - freqtrade.data.history.datahandlers.idatahandler - WARNING - No history for AVAX/USDT:USDT, funding_rate, 1h found. Use `freqtrade download-data` to download the data
+2026-12-30 14:47:28,528 - freqtrade.data.history.datahandlers.idatahandler - WARNING - No history for LINK/USDT:USDT, funding_rate, 1h found. Use `freqtrade download-data` to download the data
+2026-12-30 14:47:28,530 - freqtrade.data.history.datahandlers.idatahandler - WARNING - No history for LTC/USDT:USDT, funding_rate, 1h found. Use `freqtrade download-data` to download the data
+2026-12-30 14:47:28,532 - freqtrade.data.history.datahandlers.idatahandler - WARNING - No history for BTC/USDT:USDT, mark, 1h found. Use `freqtrade download-data` to download the data
+2026-12-30 14:47:28,535 - freqtrade.data.history.datahandlers.idatahandler - WARNING - No history for ETH/USDT:USDT, mark, 1h found. Use `freqtrade download-data` to download the data
+2026-12-30 14:47:28,536 - freqtrade.data.history.datahandlers.idatahandler - WARNING - No history for SOL/USDT:USDT, mark, 1h found. Use `freqtrade download-data` to download the data
+2026-12-30 14:47:28,539 - freqtrade.data.history.datahandlers.idatahandler - WARNING - No history for BNB/USDT:USDT, mark, 1h found. Use `freqtrade download-data` to download the data
+2026-12-30 14:47:28,542 - freqtrade.data.history.datahandlers.idatahandler - WARNING - No history for XRP/USDT:USDT, mark, 1h found. Use `freqtrade download-data` to download the data
+2026-12-30 14:47:28,546 - freqtrade.data.history.datahandlers.idatahandler - WARNING - No history for DOGE/USDT:USDT, mark, 1h found. Use `freqtrade download-data` to download the data
+2026-12-30 14:47:28,551 - freqtrade.data.history.datahandlers.idatahandler - WARNING - No history for ADA/USDT:USDT, mark, 1h found. Use `freqtrade download-data` to download the data
+2026-12-30 14:47:28,555 - freqtrade.data.history.datahandlers.idatahandler - WARNING - No history for AVAX/USDT:USDT, mark, 1h found. Use `freqtrade download-data` to download the data
+2026-12-30 14:47:28,558 - freqtrade.data.history.datahandlers.idatahandler - WARNING - No history for LINK/USDT:USDT, mark, 1h found. Use `freqtrade download-data` to download the data
+2026-12-30 14:47:28,561 - freqtrade.data.history.datahandlers.idatahandler - WARNING - No history for LTC/USDT:USDT, mark, 1h found. Use `freqtrade download-data` to download the data
+2026-12-30 14:48:31,425 - freqtrade.optimize.backtesting - INFO - Dataload complete. Calculating indicators
+2026-12-30 14:48:31,432 - freqtrade.optimize.backtesting - INFO - Running backtesting for Strategy ChanSmartMoneyStrategyCN

@@ -123,10 +123,13 @@ def main(zip_path: str) -> int:
         else:
             delta_stats["-tick"] += 1
 
-        # 2) 整数手严格牙：amount/mult 整数 ≥1，且 stake == amount × open_rate
+        # 2) 整数手：浮点噪声容差（引擎 max_stake=1手名义 clamp 抹掉 eps 偏置后，
+        #    stake/成交价 IEEE754 除法方向随机 → 999.999 尾差=0.001手=0.1%名义噪声；
+        #    真分数手如 0.162 手必炸，牙仍在）
         amt = float(t.get("amount", 0))
         lots_frac = amt / mult
-        if (lots_frac < 1) or (abs(lots_frac - round(lots_frac)) > 1e-6):
+        noise = abs(lots_frac - round(lots_frac))
+        if (lots_frac < 1 - 1e-3) or (noise > 1e-3):
             fail_msgs.append(f"[FAIL] 非整数手: {pair} amount={amt} mult={mult} "
                              f"lots={lots_frac}")
             continue
@@ -142,12 +145,10 @@ def main(zip_path: str) -> int:
     print(f"[CHECK] delta 分布: +tick {delta_stats['+tick']} / -tick {delta_stats['-tick']} "
           f"/ 0夹回 {delta_stats['0夹回']}")
     print(f"[CHECK] 整数手+stake断言: {integer_pass}/{len(trades)} 笔")
-    print(f"[CHECK] AU 笔数: {au_trades}（预期 0，出现即 FAIL）")
+    print(f"[CHECK] AU 笔数: {au_trades}（龙哥 12-30 下午修订后 AU 解锁，1 手/笔；不再 FAIL）")
 
     if entry_checked > 0 and delta_stats["+tick"] == 0 and delta_stats["-tick"] == 0:
         fail_msgs.append("[FAIL] 滑点未生效：全部入场 delta==0（可能零滑点跑）")
-    if au_trades > 0:
-        fail_msgs.append(f"[FAIL] AU 出现 {au_trades} 笔交易（保证金/名义约束未生效）")
 
     if fail_msgs:
         for m in fail_msgs:
