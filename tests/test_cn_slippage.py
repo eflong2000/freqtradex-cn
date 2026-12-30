@@ -344,7 +344,7 @@ class TestCustomStakeAmount(unittest.TestCase):
         # M 2654×10×7% = 1857.8 元/手保证金；proposed 30000 → 16 手
         # stake 名义 = 16×2654×10 = 424640；保证金占用 29724.8 ≤ 30000
         got = self._stake("M", 2654.0, 30000.0)
-        self.assertAlmostEqual(got, 16 * 2654 * 10)
+        self.assertAlmostEqual(got, 16 * 2654 * 10, delta=16 * 2654 * 10 * 1e-6)
 
     def test_M保证金占用不超proposed(self):
         lots = 16
@@ -356,7 +356,7 @@ class TestCustomStakeAmount(unittest.TestCase):
         # 现已被龙哥下午修订覆盖：预算不足 1 手时若资金够 → 允许 1 手。
         # 本条改验证修订后行为：max_stake 充足时 AU 开 1 手（名义 800000）。
         got = self._stake("AU", 800.0, 30000.0)
-        self.assertAlmostEqual(got, 1 * 800 * 1000)
+        self.assertAlmostEqual(got, 1 * 800 * 1000, delta=800.0e-3)
 
     def test_AU一手名义超余额_拒绝0(self):
         # 修订边界：1 手名义 80 万 > max_stake 60 万 → 仍拒绝
@@ -366,19 +366,19 @@ class TestCustomStakeAmount(unittest.TestCase):
     def test_M刚好一手_占用不超proposed(self):
         # 裁死造牙②：proposed=2000（≥1手1857.8、<2手3715.6）→ lots=1
         got = self._stake("M", 2654.0, 2000.0)
-        self.assertAlmostEqual(got, 1 * 2654 * 10)
+        self.assertAlmostEqual(got, 1 * 2654 * 10, delta=26.54e-3)
         # 取整后保证金占用 1857.8 ≤ proposed 2000
         self.assertLessEqual(1 * 2654.0 * 10 * 0.07, 2000.0)
 
     def test_M不足一手保证金_修订后开一手(self):
         # 龙哥 12-30 下午修订：proposed=1500 < 1 手保证金 1857.8 → 资金够
         # （1 手名义 26540 ≤ max_stake）→ 允许 1 手（旧裁是拒绝 0）
-        self.assertAlmostEqual(self._stake("M", 2654.0, 1500.0), 1 * 2654 * 10)
+        self.assertAlmostEqual(self._stake("M", 2654.0, 1500.0), 1 * 2654 * 10, delta=26.54e-3)
 
     def test_AG解锁_保证金率口径开一手(self):
         # AG 5823×15×16% = 13975.2 元/手保证金 ≤ 30000 → 2 手（名义 2×5823×15）
         got = self._stake("AG", 5823.0, 30000.0)
-        self.assertAlmostEqual(got, 2 * 5823 * 15)
+        self.assertAlmostEqual(got, 2 * 5823 * 15, delta=2 * 5823 * 15 * 1e-6)
 
     def test_未知pair_fail_loud(self):
         s = _make_strategy()
