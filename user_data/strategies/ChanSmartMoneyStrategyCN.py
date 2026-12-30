@@ -14,7 +14,7 @@
 """
 from ChanSmartMoneyStrategy import ChanSmartMoneyStrategy
 
-from cn_cost import get_margin_rate, get_multiplier, get_price_tick, max_lots_nominal
+from cn_cost import get_margin_rate, get_multiplier, get_price_tick, max_lots_for_budget
 
 # 伪装 pair → 品种 反查（与 scripts/tqsdk_to_freqtrade.py CN_MASK_MAP 镜像，改动须同步两处）
 PAIR2SYM = {
@@ -157,23 +157,22 @@ class ChanSmartMoneyStrategyCN(ChanSmartMoneyStrategy):
         tick = self._tick_of(pair)
         return r + n * tick / current_rate * trade.leverage
 
-    # ---- 整数手 + 保证金约束（Phase 3.2 S3）----
+    # ---- 整数手 + 保证金约束（Phase 3.2 S3 · 龙哥 12-30 裁死版）----
     # 落点：custom_stake_amount（策略层，不触管道层）。
-    # 语义评估（S3 第五项「tradable_balance 语义」，2026-12-30 实读源码结论）：
-    #   freqtrade wallets.validate_stake_amount：stake 上限 = min(exchange_max,
-    #   get_available_stake_amount())——可用余额是保证金口径，**不随 leverage 放大**；
-    #   stake < min_stake 会被 clamp 到 min_stake（微量仓），**返回 0 才拒单**
-    #   （`stake_amount <= 0 → ignoring possible trade`）。
-    #   ⇒ 整数手按「名义单价 = 现价×乘数」约束（保守于真实保证金约束：真实可开
-    #     floor(余额/(名义×保证金率)) 手，引擎只放 floor(余额/名义) 手）；保证金率
-    #     不引入 leverage 回调（引擎上限不放大），保留在 cn_cost 保证金占用计算。
-    #   不足一手名义 → 返回 0.0 拒单（不返回 min×0.5——会被 clamp 成微量仓，端到端
-    #   验证 2026-12-30_00-24-23.zip 曾抓出 AU 7 笔微量仓即此因）。
+    # 裁死①（P1-1①）：预算基准 = proposed_stake（引擎算好的本次分配额，config
+    #   stake_amount=30000 与 max_open_trades=6 的分散设计不再被绕过；proposed
+    #   被引擎因余额下调时以传入值为准）。
+    # 裁死②（P1-1②）：lots = floor(proposed / (价格×乘数×保证金率))（S2 §1.3
+    #   保证金率公式，多空分列）；lots=0 → 返回 0 拒绝入场，**禁 clamp 分数手**。
+    # 钱包名义化：config dry_run_wallet=原始权益×NOMINAL_MULT（14.2857=1/7%，
+    #   S1 最小保证金率）——引擎 stake≤可用余额不随 leverage 放大，名义化是让
+    #   保证金率公式跑通的工程必要（不代表实际杠杆）；风险约束锚定原始权益，
+    #   折算系数=原始权益/名义化钱包（见 scripts/cn_cost_restate.py）。
     def custom_stake_amount(self, pair, current_time, current_rate, proposed_stake,
                             min_stake, max_stake, leverage, entry_tag, side, **kwargs):
         sym = PAIR2SYM[pair]  # 未知 pair fail-loud
-        lots = max_lots_nominal(sym, current_rate, max_stake)
+        lots = max_lots_for_budget(sym, current_rate, proposed_stake, side=side)
         if lots <= 0:
-            return 0.0  # 引擎「stake <= 0 → ignoring possible trade」拒单
+            return 0.0  # 引擎「stake <= 0 → ignoring possible trade」拒绝入场
         mult = get_multiplier(sym)
-        return lots * current_rate * mult
+        return lots * current_rate * mult  # stake=名义（整数手），保证金占用≤proposed

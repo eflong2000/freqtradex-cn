@@ -18,7 +18,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "user_data" / "strategies"))
 
-from cn_cost import compute_cn_cost  # noqa: E402
+from cn_cost import NOMINAL_MULT, compute_cn_cost  # noqa: E402
 
 PAIR_OF = {"AU": "BTC/USDT:USDT", "AG": "ETH/USDT:USDT", "JM": "SOL/USDT:USDT",
            "SC": "BNB/USDT:USDT", "M": "XRP/USDT:USDT", "MA": "DOGE/USDT:USDT",
@@ -90,7 +90,53 @@ def main(zip_path: str, caliber: str = "primary") -> int:
           f"{total_net_eng:.2f} 元（差 {total_net_cn - total_net_eng:+.2f} 元，"
           f"{'CN更乐观' if total_net_cn > total_net_eng else 'CN更保守'}——"
           f"引擎单值费率对固定额品种价格漂移的失真方向）")
-    return 0
+
+    # ---- 风险约束折算（龙哥 12-30 裁死 P1-1②限定二）----
+    # 名义化口径 vs 原始权益口径对照表：折算系数 = 原始权益/名义化钱包 = 0.07。
+    # 绝对盈亏是真实名义盈亏不折算；比率指标（收益率/回撤）按原始权益重锚。
+    # 原始口径回撤超 20%（阶段 0 约束）即判不通过。
+    ORIGINAL_EQUITY = 100000.0
+    NOMINAL_EQUITY = ORIGINAL_EQUITY * NOMINAL_MULT
+    # equity 曲线（CN 主口径逐笔累积）
+    equity = []
+    running = NOMINAL_EQUITY
+    peak = running
+    max_dd_abs = 0.0
+    risk_abs = []  # 单笔风险（名义，止损距离×数量）
+    for t in trades:
+        sym = SYM_OF.get(t["pair"])
+        lots = int(round(t["amount"] / _mult_of(sym)))
+        close_today = _beijing_date(t["open_date"]) == _beijing_date(t["close_date"])
+        cb = compute_cn_cost(sym, float(t["open_rate"]), float(t["close_rate"]),
+                             lots=lots, side="short" if t.get("is_short") else "long",
+                             close_today=close_today, slip_ticks=0, caliber=caliber)
+        direction = -1.0 if t.get("is_short") else 1.0
+        net = (float(t["close_rate"]) - float(t["open_rate"])) * t["amount"] * direction \
+            - cb.fee_open - cb.fee_close
+        running += net
+        peak = max(peak, running)
+        max_dd_abs = max(max_dd_abs, peak - running)
+        equity.append(running)
+        sl_abs = float(t.get("initial_stop_loss_abs") or 0.0)
+        if sl_abs > 0:
+            risk_abs.append(sl_abs)
+    profit_pct_nominal = total_net_cn / NOMINAL_EQUITY * 100
+    profit_pct_original = total_net_cn / ORIGINAL_EQUITY * 100
+    dd_pct_nominal = max_dd_abs / NOMINAL_EQUITY * 100
+    dd_pct_original = max_dd_abs / ORIGINAL_EQUITY * 100
+    risk_original = [r * 100.0 / ORIGINAL_EQUITY for r in risk_abs]
+    print("\n===== 名义化口径 vs 原始权益口径（龙哥 12-30 裁死限定二）=====")
+    print(f"名义化钱包: {NOMINAL_EQUITY:,.0f}（原始权益 100,000 × {NOMINAL_MULT:.4f}"
+          f"=1/7% 最小保证金率） | 折算系数 = {ORIGINAL_EQUITY / NOMINAL_EQUITY:.4f}")
+    print(f"收益率:  名义口径 {profit_pct_nominal:+.2f}% → 原始口径 {profit_pct_original:+.2f}%")
+    print(f"最大回撤: 名义口径 {dd_pct_nominal:.2f}% → 原始口径 {dd_pct_original:.2f}%")
+    if risk_original:
+        print(f"单笔风险（原始权益%): min {min(risk_original):.2f}% / "
+              f"median {sorted(risk_original)[len(risk_original)//2]:.2f}% / "
+              f"max {max(risk_original):.2f}%")
+    verdict = "PASS" if dd_pct_original <= 20.0 else "FAIL"
+    print(f"[风控判据] 原始口径回撤 {dd_pct_original:.2f}% ≤ 20%（阶段 0 约束）→ {verdict}")
+    return 0 if verdict == "PASS" else 1
 
 
 def _mult_of(sym: str) -> float:

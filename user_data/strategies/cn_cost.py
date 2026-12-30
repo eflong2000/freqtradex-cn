@@ -198,9 +198,20 @@ def get_margin_rate(symbol: str, side: str = "long") -> float:
     return float(spec["margin_rate"][side])
 
 
+# ---- 钱包名义化放大倍数（龙哥 12-30 裁死：依据写死，不得拍脑袋）----
+# 依据：S1 规格表 10 品种交易所基准保证金率（多空分列）的**最小值** 7%
+#   （M/MA/TA/RB 四品种 0.07；SA 0.08、RU 0.09、JM 0.12、AU/AG/SC 0.16）。
+#   放大倍数 = 1 / 0.07 = 14.285714...。
+# 用途：仅让保证金率公式 lots=floor(proposed/(价格×乘数×保证金率)) 在引擎内跑通
+#   （引擎 stake≤可用余额不随 leverage 放大），**不代表实际杠杆**。
+# 风险锚：折算系数 = 原始权益 / 名义化钱包，回测收益率/回撤/单笔风险
+#   必须折算回原始权益口径（见 scripts/cn_cost_restate.py 对照表）。
+NOMINAL_MULT = 1.0 / 0.07
+
+
 def max_lots_nominal(symbol: str, price: float, budget: float) -> int:
-    """名义价值约束下可开最大整数手（freqtrade 引擎 stake 上限=保证金余额口径，
-    不放大杠杆——比真实保证金约束保守）。预算不足一手名义 → 0。"""
+    """【已废弃 · 12-30 龙哥裁】名义全额口径被保证金率口径取代
+    （max_lots_for_budget）。保留此 stub 防历史引用断裂。"""
     specs = _load_specs()
     spec = specs.get(symbol.upper())
     if spec is None:
