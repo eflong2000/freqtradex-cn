@@ -177,6 +177,10 @@ class ChanSmartMoneyStrategyCN(ChanSmartMoneyStrategy):
         # 对齐 tick 再算——对齐价才是真实成交语义。
         tick = get_price_tick(sym)
         rate = round(current_rate / tick) * tick
+        # 截断防护：freqtrade amount_to_precision 向下截断（ROUND_DOWN），
+        # amount=stake/成交价的浮点残差若在截断侧 → 999.999。stake×1e-9 相对偏置
+        # 保证除法 ≥ 精确整数（引擎 L1191 回算 stake=amount×成交价，zip 值仍精确）。
+        eps = 1.0 + 1e-9
         lots = max_lots_for_budget(sym, rate, proposed_stake, side=side)
         if lots <= 0:
             # 龙哥 12-30 下午修订（覆盖「lots=0 一律拒绝」）：预算不足 1 手时，
@@ -186,7 +190,7 @@ class ChanSmartMoneyStrategyCN(ChanSmartMoneyStrategy):
             # 风控边界：1 手单笔风险 = 名义×止损距离，对照表如实报（AU 约 16% 权益）。
             mult = get_multiplier(sym)
             if rate * mult <= max_stake:
-                return rate * mult  # 1 手名义
+                return rate * mult * eps  # 1 手名义（含截断防护偏置）
             return 0.0  # 1 手名义超可用余额 → 拒绝
         mult = get_multiplier(sym)
-        return lots * rate * mult  # stake=名义（整数手），保证金占用≤proposed
+        return lots * rate * mult * eps  # stake=名义（整数手），保证金占用≤proposed
