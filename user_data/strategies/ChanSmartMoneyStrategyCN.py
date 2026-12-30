@@ -166,9 +166,11 @@ class ChanSmartMoneyStrategyCN(ChanSmartMoneyStrategy):
         r = super().custom_stoploss(pair, trade, current_time, current_rate,
                                     current_profit, after_fill, **kwargs)
         # 首张止损单记录（用户 12-30 14:47 口径：单笔风险=进场后止损单触发亏损）。
-        # 注：引擎 _ft_stop_uses_after_fill=False 默认跳过 after_fill 调用（不改，
-        # 避免交易行为变化）——首张止损单取「进场后首次 custom_stoploss 调用」值
-        # （首根 bar 的结构止损），与 after_fill 语义差一根 bar，如实标注。
+        # 12-30 实测（_debug_sl.log 4571 次调用）：r 全部 >0（止损价在现价上方）——
+        # 上游 custom_stoploss 取 max(cands) 致动态止损被引擎方向校验(dir_correct)
+        # 全部拒绝，有效止损 = 进场时初始 −20% 静态（initial_stop_loss_abs）。
+        # sidecar 仅记录 r<0 的有效候选（当前恒空）；主口径回退 initial_stop_loss_abs，
+        # 上游止损体系修复（小克线策略设计）后 sidecar 自动启用。
         if r is not None and -0.99 < r < 0:
             try:
                 sl_price = current_rate * (1 + r)
