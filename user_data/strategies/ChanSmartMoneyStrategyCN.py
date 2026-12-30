@@ -165,29 +165,32 @@ class ChanSmartMoneyStrategyCN(ChanSmartMoneyStrategy):
         单笔风险=止损单被触发的亏损金额）→ sidecar 供 cn_cost_restate 重算。"""
         r = super().custom_stoploss(pair, trade, current_time, current_rate,
                                     current_profit, after_fill, **kwargs)
+        n = self.exit_slippage_ticks
+        if r is not None and n > 0 and r > 0 and current_rate > 0:
+            tick = self._tick_of(pair)
+            r = r + n * tick / current_rate * trade.leverage
         # 首张止损单记录（用户 12-30 14:47 口径：单笔风险=进场后止损单触发亏损）。
-        # 12-30 实测（_debug_sl.log 4571 次调用）：r 全部 >0（止损价在现价上方）——
-        # 上游 custom_stoploss 取 max(cands) 致动态止损被引擎方向校验(dir_correct)
-        # 全部拒绝，有效止损 = 进场时初始 −20% 静态（initial_stop_loss_abs）。
-        # sidecar 仅记录 r<0 的有效候选（当前恒空）；主口径回退 initial_stop_loss_abs，
-        # 上游止损体系修复（小克线策略设计）后 sidecar 自动启用。
-        if r is not None and -0.99 < r < 0:
+        # 第 15 轮小尼校正：stoploss_from_absolute 恒返 ≥0 比率（多头止损在下方=正数），
+        # 记录条件 = r>0（r==0/None 不记）；按方向换价 long=rate×(1−r/lev)、
+        # short=rate×(1+r/lev)（current_rate 是 bound 价：多头 high/空头 low）；
+        # 记 after-slippage 最终 r（含 N×tick 推价，不低估风险）；setdefault 取每笔
+        # 首值；dump 全量 dict（组合单进程多 pair 不被最后 pair 覆盖）。
+        if r is not None and r > 0:
             try:
-                sl_price = current_rate * (1 + r)
-                # 键 = pair|open_date|is_short（zip trade JSON 无 trade_id，open_date 匹配）
+                lev = float(getattr(trade, "leverage", 1.0) or 1.0)
+                if getattr(trade, "is_short", False):
+                    sl_price = current_rate * (1 + r / lev)
+                else:
+                    sl_price = current_rate * (1 - r / lev)
                 od = getattr(trade, "open_date_utc", None)
                 key = f"{pair}|{od:%Y-%m-%d %H:%M:%S}|{trade.is_short}"
                 self._first_sl_by_trade.setdefault(pair, {})
                 self._first_sl_by_trade[pair].setdefault(key, sl_price)
                 with open(self._first_sl_path, "w", encoding="utf-8") as f:
-                    json.dump({"pair": pair, "sl": self._first_sl_by_trade[pair]}, f)
+                    json.dump(self._first_sl_by_trade, f)
             except (OSError, TypeError, ValueError):
                 pass
-        n = self.exit_slippage_ticks
-        if r is None or n == 0 or r <= 0 or current_rate <= 0:
-            return r
-        tick = self._tick_of(pair)
-        return r + n * tick / current_rate * trade.leverage
+        return r
 
     # ---- 整数手 + 保证金约束（Phase 3.2 S3 · 龙哥 12-30 裁死版）----
     # 落点：custom_stake_amount（策略层，不触管道层）。

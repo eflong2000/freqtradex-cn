@@ -25,6 +25,7 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "user_data" / "strategies"))
+sys.path.insert(0, str(ROOT / "scripts"))
 
 from cn_cost import (compute_cn_cost, get_price_tick, max_lots_for_budget,  # noqa: E402
                      max_lots_nominal)
@@ -362,6 +363,16 @@ class TestCustomStakeAmount(unittest.TestCase):
         # 修订边界：1 手名义 80 万 > max_stake 60 万 → 仍拒绝
         got = self._stake("AU", 800.0, 30000.0, max_stake=600000.0)
         self.assertEqual(got, 0.0)
+
+    def test_整数手牙_浮点噪声通过(self):
+        # 小尼第 15 轮③：0.999999 手（IEEE754 尾差）属噪声 → 通过
+        from s3_e2e_verify import check_integer_lots
+        self.assertIsNone(check_integer_lots(999.999, 1000.0))
+
+    def test_整数手牙_真分数手必炸(self):
+        # 小尼第 15 轮③：0.162 手是真分数手（逻辑错误）→ 必炸
+        from s3_e2e_verify import check_integer_lots
+        self.assertIsNotNone(check_integer_lots(162.0, 1000.0))
 
     def test_M刚好一手_占用不超proposed(self):
         # 裁死造牙②：proposed=2000（≥1手1857.8、<2手3715.6）→ lots=1

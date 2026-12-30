@@ -106,14 +106,21 @@ def main(zip_path: str, caliber: str = "primary", original_equity: float = 10000
     #   的 after_fill 首值）；initial_stop_loss_abs（−20% 静态占位）仅作极端值参考。
     ORIGINAL_EQUITY = original_equity
     NOMINAL_EQUITY = ORIGINAL_EQUITY * NOMINAL_MULT
-    # 读 sidecar：pair → trade_id → 首张止损单价
+    # 读 sidecar：pair → trade_id → 首张止损单价（第 15 轮起 dump 全量 dict）
     first_sl: dict = {}
     if first_sl_dir:
         p = Path(first_sl_dir)
         for f in p.glob("_first_sl_*.json"):
             try:
                 d = json.loads(f.read_text(encoding="utf-8"))
-                first_sl.setdefault(d.get("pair", ""), {}).update(d.get("sl", {}))
+                if "sl" in d and "pair" in d:
+                    # 旧单 pair 格式
+                    first_sl.setdefault(d.get("pair", ""), {}).update(d.get("sl", {}))
+                else:
+                    # 新全量格式 {pair: {key: price}}
+                    for pk, sub in d.items():
+                        if isinstance(sub, dict):
+                            first_sl.setdefault(pk, {}).update(sub)
             except (OSError, json.JSONDecodeError):
                 continue
     # equity 曲线（CN 主口径逐笔累积）
@@ -180,12 +187,19 @@ def main(zip_path: str, caliber: str = "primary", original_equity: float = 10000
     # 判定分列（小尼第 14 轮 P1-5 修）：回撤 20% 与单笔风险 2%/1.5% 分列，不混用阈值
     verdict = "PASS" if dd_pct_original <= 20.0 else "FAIL"
     print(f"[风控判据·回撤] 原始口径 realized-回撤 {dd_pct_original:.2f}% ≤ 20%（阶段 0 约束）→ {verdict}")
+    # 单笔风险判据行：sidecar 空（无首张止损单）时按 −20% 静态也判（小尼 P1-5：
+    # 不能静默跳过判据行），并标注口径来源
     if risk_sl_original:
-        rr = max(risk_sl_original)
+        rr, src = max(risk_sl_original), "首张止损单口径"
+    elif risk_static_original:
+        rr, src = max(risk_static_original), "−20%静态（首张止损单未测，极端上界）"
+    else:
+        rr, src = None, ""
+    if rr is not None:
         over_s0 = rr > 2.0  # 阶段0：单笔风险额2%=每笔限亏1~2万（100万×2%=2万）
         over_p3 = rr > 1.5  # Phase3 流水线设计：单笔风险≤1.5%
         tag = "FAIL" if over_s0 else "PASS"
-        print(f"[风控判据·单笔风险] max {rr:.2f}% 原始权益：阶段0 2%（每笔限亏≤2万）→ {tag}；"
+        print(f"[风控判据·单笔风险] max {rr:.2f}% 原始权益（{src}）：阶段0 2%（每笔限亏≤2万）→ {tag}；"
               f"Phase3 ≤1.5% → {'FAIL' if over_p3 else 'PASS'}")
     return 0 if verdict == "PASS" else 1
 

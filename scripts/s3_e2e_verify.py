@@ -54,7 +54,19 @@ def check_entry_slippage(open_rate: float, bar_open: float, bar_low: float,
     return abs(open_rate - expect) < 1e-6
 
 
-def main(zip_path: str) -> int:
+def check_integer_lots(amt: float, mult: float) -> str:
+    """整数手判据（含 1e-3 手浮点噪声容差）：返回错误信息，None=通过。
+
+    引擎 max_stake=1手名义 clamp 抹掉 eps 偏置后，stake/成交价 IEEE754 除法方向
+    随机 → 999.999 尾差=0.001手=0.1%名义噪声；真分数手如 0.162 手必炸（牙仍在）。"""
+    lots_frac = amt / mult
+    noise = abs(lots_frac - round(lots_frac))
+    if (lots_frac < 1 - 1e-3) or (noise > 1e-3):
+        return f"非整数手: amount={amt} mult={mult} lots={lots_frac}"
+    return None
+
+
+def verify_zip(zip_path: str) -> int:
     zp = Path(zip_path)
     with zipfile.ZipFile(zp) as z:
         main_name = [n for n in z.namelist() if n.endswith(".json") and "_config" not in n][0]
@@ -123,15 +135,11 @@ def main(zip_path: str) -> int:
         else:
             delta_stats["-tick"] += 1
 
-        # 2) 整数手：浮点噪声容差（引擎 max_stake=1手名义 clamp 抹掉 eps 偏置后，
-        #    stake/成交价 IEEE754 除法方向随机 → 999.999 尾差=0.001手=0.1%名义噪声；
-        #    真分数手如 0.162 手必炸，牙仍在）
+        # 2) 整数手：浮点噪声容差（0.999999 手通过 / 真分数手 0.162 必炸，牙在测试层）
         amt = float(t.get("amount", 0))
-        lots_frac = amt / mult
-        noise = abs(lots_frac - round(lots_frac))
-        if (lots_frac < 1 - 1e-3) or (noise > 1e-3):
-            fail_msgs.append(f"[FAIL] 非整数手: {pair} amount={amt} mult={mult} "
-                             f"lots={lots_frac}")
+        err = check_integer_lots(amt, mult)
+        if err:
+            fail_msgs.append(f"[FAIL] {err} pair={pair}")
             continue
         stake = float(t.get("stake_amount", 0))
         if abs(stake - amt * got) > 1e-6:
@@ -160,4 +168,4 @@ def main(zip_path: str) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1]))
+    sys.exit(verify_zip(sys.argv[1]))
