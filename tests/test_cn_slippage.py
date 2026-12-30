@@ -370,9 +370,10 @@ class TestCustomStakeAmount(unittest.TestCase):
         # 取整后保证金占用 1857.8 ≤ proposed 2000
         self.assertLessEqual(1 * 2654.0 * 10 * 0.07, 2000.0)
 
-    def test_M不足一手保证金_拒绝0(self):
-        # proposed=1500 < 1 手保证金 1857.8 → 0
-        self.assertEqual(self._stake("M", 2654.0, 1500.0), 0.0)
+    def test_M不足一手保证金_修订后开一手(self):
+        # 龙哥 12-30 下午修订：proposed=1500 < 1 手保证金 1857.8 → 资金够
+        # （1 手名义 26540 ≤ max_stake）→ 允许 1 手（旧裁是拒绝 0）
+        self.assertAlmostEqual(self._stake("M", 2654.0, 1500.0), 1 * 2654 * 10)
 
     def test_AG解锁_保证金率口径开一手(self):
         # AG 5823×15×16% = 13975.2 元/手保证金 ≤ 30000 → 2 手（名义 2×5823×15）
