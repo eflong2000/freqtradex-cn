@@ -168,8 +168,9 @@ def main(zip_path: str, caliber: str = "primary", original_equity: float = 10000
               f"{sorted(risk_sl_original)[len(risk_sl_original)//2]:.2f}% / "
               f"max {max(risk_sl_original):.2f}%")
     elif risk_static_original:
-        print("[提示] sidecar 未采集到首张止损单（旧 zip 无 sidecar）——单笔风险暂用 −20% "
-              "静态占位参考；重跑后自动切主口径")
+        print("[提示] sidecar 未采集到有效止损单（12-30 实测：上游 custom_stoploss "
+              "r 全>0 被引擎方向校验全拒，有效止损=初始−20% 静态）——单笔风险用该口径，"
+              "上游止损体系修复后自动切首张止损单主口径")
     if risk_static_original:
         print(f"单笔风险·−20% 静态占位参考（极端值）: max {max(risk_static_original):.2f}%")
     if worst_profit:
