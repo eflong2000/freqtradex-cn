@@ -90,15 +90,21 @@ def main(zip_path: str) -> int:
         is_short = t.get("is_short", False)
 
         # 1) 入场滑点严格牙：open_rate == clamp(bar_open ± tick, low, high)
+        #    P2-① 修：引擎 fill-up 缺失 bar（open=high=low=close=prev close）——
+        #    feather 无对应 bar 时按引擎规则构造，clamp 结果=prev_close
         df = _load_feather(sym)
         od = pd.Timestamp(t["open_date"])
         try:
             bar = df.loc[od]
+            bar_open, bar_low, bar_high = (float(bar["open"]), float(bar["low"]),
+                                           float(bar["high"]))
         except KeyError:
-            fail_msgs.append(f"[FAIL] {pair} open_date={od} 在 feather 中无对应 bar")
-            continue
-        bar_open, bar_low, bar_high = (float(bar["open"]), float(bar["low"]),
-                                       float(bar["high"]))
+            prior = df[df.index < od]
+            if prior.empty:
+                fail_msgs.append(f"[FAIL] {pair} open_date={od} 无对应 bar 且无前序 bar")
+                continue
+            prev_close = float(prior["close"].iloc[-1])
+            bar_open = bar_low = bar_high = prev_close  # fill-up: OHLC=prev close
         entry_checked += 1
         got = round(float(t["open_rate"]), 8)
         if check_entry_slippage(got, bar_open, bar_low, bar_high, tick, is_short):

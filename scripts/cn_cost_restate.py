@@ -32,7 +32,10 @@ def _beijing_date(ts: str) -> str:
     from datetime import datetime, timedelta, timezone
     dt = datetime.fromisoformat(ts.replace("Z", "+00:00")).astimezone(
         timezone(timedelta(hours=8)))
-    return dt.strftime("%Y-%m-%d")
+    # P2-② 修：期货交易日口径——夜盘 21:00 起归次一交易日
+    # （T日21:00~T+1日15:00 属 T+1 交易日），非自然日
+    d = dt + timedelta(days=1) if dt.hour >= 21 else dt
+    return d.strftime("%Y-%m-%d")
 
 
 def main(zip_path: str, caliber: str = "primary") -> int:
@@ -95,6 +98,9 @@ def main(zip_path: str, caliber: str = "primary") -> int:
     # 名义化口径 vs 原始权益口径对照表：折算系数 = 原始权益/名义化钱包 = 0.07。
     # 绝对盈亏是真实名义盈亏不折算；比率指标（收益率/回撤）按原始权益重锚。
     # 原始口径回撤超 20%（阶段 0 约束）即判不通过。
+    # 口径声明（第 13 轮 P1-3 修）：回撤为 realized-equity 曲线（逐笔已平仓 net
+    #   累积），不含持仓期逐 bar 浮亏/止损路径——真 MDD 需逐 bar 重建（挂账）。
+    #   单笔风险 = |open − initial_stop_loss_abs| × amount（名义），/原始权益。
     ORIGINAL_EQUITY = 100000.0
     NOMINAL_EQUITY = ORIGINAL_EQUITY * NOMINAL_MULT
     # equity 曲线（CN 主口径逐笔累积）
@@ -102,7 +108,8 @@ def main(zip_path: str, caliber: str = "primary") -> int:
     running = NOMINAL_EQUITY
     peak = running
     max_dd_abs = 0.0
-    risk_abs = []  # 单笔风险（名义，止损距离×数量）
+    risk_abs = []  # 单笔风险（名义金额，止损距离×数量）
+    worst_profit = []  # 已实现单笔亏损（对比参考）
     for t in trades:
         sym = SYM_OF.get(t["pair"])
         lots = int(round(t["amount"] / _mult_of(sym)))
@@ -117,9 +124,12 @@ def main(zip_path: str, caliber: str = "primary") -> int:
         peak = max(peak, running)
         max_dd_abs = max(max_dd_abs, peak - running)
         equity.append(running)
+        # P1-3 修：单笔风险 = 止损距离 × 数量（名义金额），非止损价本身
         sl_abs = float(t.get("initial_stop_loss_abs") or 0.0)
         if sl_abs > 0:
-            risk_abs.append(sl_abs)
+            dist = abs(float(t["open_rate"]) - sl_abs)
+            risk_abs.append(dist * float(t["amount"]))
+        worst_profit.append(net)
     profit_pct_nominal = total_net_cn / NOMINAL_EQUITY * 100
     profit_pct_original = total_net_cn / ORIGINAL_EQUITY * 100
     dd_pct_nominal = max_dd_abs / NOMINAL_EQUITY * 100
@@ -129,13 +139,23 @@ def main(zip_path: str, caliber: str = "primary") -> int:
     print(f"名义化钱包: {NOMINAL_EQUITY:,.0f}（原始权益 100,000 × {NOMINAL_MULT:.4f}"
           f"=1/7% 最小保证金率） | 折算系数 = {ORIGINAL_EQUITY / NOMINAL_EQUITY:.4f}")
     print(f"收益率:  名义口径 {profit_pct_nominal:+.2f}% → 原始口径 {profit_pct_original:+.2f}%")
-    print(f"最大回撤: 名义口径 {dd_pct_nominal:.2f}% → 原始口径 {dd_pct_original:.2f}%")
+    print(f"最大回撤: 名义口径 {dd_pct_nominal:.2f}% → 原始口径 {dd_pct_original:.2f}% "
+          f"（realized-equity 口径，不含持仓浮亏——真 MDD 逐 bar 重建挂账）")
     if risk_original:
-        print(f"单笔风险（原始权益%): min {min(risk_original):.2f}% / "
+        print(f"单笔风险（|open−止损|×数量/原始权益): min {min(risk_original):.2f}% / "
               f"median {sorted(risk_original)[len(risk_original)//2]:.2f}% / "
               f"max {max(risk_original):.2f}%")
+    if worst_profit:
+        wp = min(worst_profit)
+        print(f"最差已实现单笔 net: {wp:,.2f} 元（{wp / ORIGINAL_EQUITY * 100:+.2f}% "
+              f"原权益）——对比阶段0「每笔限亏1~2万」与 Phase3「单笔风险≤1.5%」")
+    # 判定（裁示限定二原文）：原始口径回撤 ≤20%；单笔风险按阶段0约束另报
     verdict = "PASS" if dd_pct_original <= 20.0 else "FAIL"
-    print(f"[风控判据] 原始口径回撤 {dd_pct_original:.2f}% ≤ 20%（阶段 0 约束）→ {verdict}")
+    print(f"[风控判据] 原始口径 realized-回撤 {dd_pct_original:.2f}% ≤ 20%（阶段 0 约束）→ {verdict}")
+    if risk_original and max(risk_original) > 20.0:
+        print(f"[风控警示] 单笔风险 max {max(risk_original):.2f}% 原权益 > 阶段0"
+              f"「每笔限亏1~2万」上限——仓位与止损组合超风控底线，需报裁调整"
+              f"（proposed 下调或止损收紧，勿自行改制度）")
     return 0 if verdict == "PASS" else 1
 
 
