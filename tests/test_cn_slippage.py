@@ -26,7 +26,8 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "user_data" / "strategies"))
 
-from cn_cost import compute_cn_cost, get_price_tick, max_lots_for_budget  # noqa: E402
+from cn_cost import (compute_cn_cost, get_price_tick, max_lots_for_budget,  # noqa: E402
+                     max_lots_nominal)
 from ChanSmartMoneyStrategyCN import ChanSmartMoneyStrategyCN  # noqa: E402
 
 
@@ -328,7 +329,12 @@ class TestMaxLots(unittest.TestCase):
 
 
 class TestCustomStakeAmount(unittest.TestCase):
-    """S3：整数手 + 保证金约束（custom_stake_amount 策略层落码）。"""
+    """S3：整数手 + 名义约束（custom_stake_amount 策略层落码，语义评估后）。
+
+    引擎语义（wallets.validate_stake_amount 实读）：stake 上限 = 保证金余额
+    （不随 leverage 放大）；stake<=0 拒单（ignoring possible trade）；
+    stake < min_stake 会被 clamp 成微量仓——故不足一手必须返回 0 而非 min×0.5。
+    """
 
     def _stake(self, sym, rate, max_stake, side="long", min_stake=10.0):
         s = _make_strategy()
@@ -337,20 +343,25 @@ class TestCustomStakeAmount(unittest.TestCase):
             proposed_stake=30000.0, min_stake=min_stake, max_stake=max_stake,
             leverage=1.0, entry_tag=None, side=side)
 
-    def test_整数手_两手M(self):
-        # M 2866×10×7% = 2006.2 元/手；预算 5000 → 2 手 → stake = 2×2866×10
+    def test_整数手_M名义三手(self):
+        # M 名义 1 手 = 2866×10 = 28660；预算 10 万 → 3 手 → stake = 3×2866×10
+        got = self._stake("M", 2866.0, 100000.0)
+        self.assertAlmostEqual(got, 3 * 2866 * 10)
+
+    def test_名义不足一手拒单_返回0(self):
+        # M 预算 5000 < 名义 28660 → 返回 0（拒单，不是 min×0.5）
         got = self._stake("M", 2866.0, 5000.0)
-        self.assertAlmostEqual(got, 2 * 2866 * 10)
+        self.assertEqual(got, 0.0)
 
-    def test_整数手_AU十万开不了(self):
-        # AU 800×1000×16% = 128000 元/手 > 10 万预算 → 拒开（返回 < min_stake）
+    def test_AU名义十万开不了(self):
+        # AU 名义 1 手 = 800×1000 = 80 万 > 10 万 → 0
         got = self._stake("AU", 800.0, 100000.0)
-        self.assertLess(got, 10.0)
+        self.assertEqual(got, 0.0)
 
-    def test_整数手_AU一百万开一手(self):
-        # 1,000,000 / 128000 = 7 手 → stake = 7×800×1000
+    def test_AU名义一百万开一手(self):
+        # 1,000,000 / 800000 = 1 手 → stake = 1×800×1000
         got = self._stake("AU", 800.0, 1000000.0)
-        self.assertAlmostEqual(got, 7 * 800 * 1000)
+        self.assertAlmostEqual(got, 1 * 800 * 1000)
 
     def test_未知pair_fail_loud(self):
         s = _make_strategy()
@@ -360,10 +371,22 @@ class TestCustomStakeAmount(unittest.TestCase):
                                   min_stake=10.0, max_stake=50000.0, leverage=1.0,
                                   entry_tag=None, side="long")
 
-    def test_空头同约束(self):
-        # 保证金多空分列：M 7%/7% 相同，空头同整数手
-        got = self._stake("M", 2866.0, 5000.0, side="short")
-        self.assertAlmostEqual(got, 2 * 2866 * 10)
+
+class TestMaxLotsNominal(unittest.TestCase):
+    """名义约束 helper：预算不足一手名义 → 0。"""
+
+    def test_不足一手(self):
+        self.assertEqual(max_lots_nominal("M", 2866.0, 28659.0), 0)
+
+    def test_恰好一手(self):
+        self.assertEqual(max_lots_nominal("M", 2866.0, 28660.0), 1)
+
+    def test_三手(self):
+        self.assertEqual(max_lots_nominal("M", 2866.0, 100000.0), 3)
+
+    def test_零与负预算(self):
+        self.assertEqual(max_lots_nominal("M", 2866.0, 0.0), 0)
+        self.assertEqual(max_lots_nominal("M", 2866.0, -100.0), 0)
 
 
 class TestInputValidation(unittest.TestCase):

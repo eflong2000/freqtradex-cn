@@ -185,3 +185,28 @@ def get_multiplier(symbol: str) -> float:
     if spec is None:
         raise KeyError(f"品种 {symbol} 不在 S1 规格表")
     return float(spec["multiplier"])
+
+
+def get_margin_rate(symbol: str, side: str = "long") -> float:
+    """查询品种保证金率（多空分列），供 leverage 回调使用"""
+    specs = _load_specs()
+    spec = specs.get(symbol.upper())
+    if spec is None:
+        raise KeyError(f"品种 {symbol} 不在 S1 规格表")
+    if side not in ("long", "short"):
+        raise ValueError(f"side 仅支持 long/short，得到 {side!r}")
+    return float(spec["margin_rate"][side])
+
+
+def max_lots_nominal(symbol: str, price: float, budget: float) -> int:
+    """名义价值约束下可开最大整数手（freqtrade 引擎 stake 上限=保证金余额口径，
+    不放大杠杆——比真实保证金约束保守）。预算不足一手名义 → 0。"""
+    specs = _load_specs()
+    spec = specs.get(symbol.upper())
+    if spec is None:
+        raise KeyError(f"品种 {symbol} 不在 S1 规格表")
+    if budget <= 0 or price <= 0:
+        return 0
+    per_lot = price * float(spec["multiplier"])
+    lots = int(budget / per_lot + 1e-6)
+    return lots if lots > 0 else 0

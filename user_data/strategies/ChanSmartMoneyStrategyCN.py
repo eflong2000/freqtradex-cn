@@ -14,7 +14,7 @@
 """
 from ChanSmartMoneyStrategy import ChanSmartMoneyStrategy
 
-from cn_cost import get_multiplier, get_price_tick, max_lots_for_budget
+from cn_cost import get_margin_rate, get_multiplier, get_price_tick, max_lots_nominal
 
 # 伪装 pair → 品种 反查（与 scripts/tqsdk_to_freqtrade.py CN_MASK_MAP 镜像，改动须同步两处）
 PAIR2SYM = {
@@ -159,16 +159,21 @@ class ChanSmartMoneyStrategyCN(ChanSmartMoneyStrategy):
 
     # ---- 整数手 + 保证金约束（Phase 3.2 S3）----
     # 落点：custom_stake_amount（策略层，不触管道层）。
-    # 语义：stake = 整数手 × 现价 × 乘数（CN 名义价值，leverage=1 时=保证金）；
-    #   可用保证金（max_stake 参数=引擎传入的 stake_available）不足一手 → 返回
-    #   低于 min_stake 的金额 → 引擎 validate_stake_amount 拒单（超保证金不开）。
-    #   近月保证金梯度/节假日上调未建模（S1 远月值，方案边界已声明）。
+    # 语义评估（S3 第五项「tradable_balance 语义」，2026-12-30 实读源码结论）：
+    #   freqtrade wallets.validate_stake_amount：stake 上限 = min(exchange_max,
+    #   get_available_stake_amount())——可用余额是保证金口径，**不随 leverage 放大**；
+    #   stake < min_stake 会被 clamp 到 min_stake（微量仓），**返回 0 才拒单**
+    #   （`stake_amount <= 0 → ignoring possible trade`）。
+    #   ⇒ 整数手按「名义单价 = 现价×乘数」约束（保守于真实保证金约束：真实可开
+    #     floor(余额/(名义×保证金率)) 手，引擎只放 floor(余额/名义) 手）；保证金率
+    #     不引入 leverage 回调（引擎上限不放大），保留在 cn_cost 保证金占用计算。
+    #   不足一手名义 → 返回 0.0 拒单（不返回 min×0.5——会被 clamp 成微量仓，端到端
+    #   验证 2026-12-30_00-24-23.zip 曾抓出 AU 7 笔微量仓即此因）。
     def custom_stake_amount(self, pair, current_time, current_rate, proposed_stake,
                             min_stake, max_stake, leverage, entry_tag, side, **kwargs):
         sym = PAIR2SYM[pair]  # 未知 pair fail-loud
-        lots = max_lots_for_budget(sym, current_rate, max_stake, side=side)
+        lots = max_lots_nominal(sym, current_rate, max_stake)
         if lots <= 0:
-            # 保证金不足一手：返回低于 min_stake 触发引擎拒单
-            return (min_stake or 0.0) * 0.5
+            return 0.0  # 引擎「stake <= 0 → ignoring possible trade」拒单
         mult = get_multiplier(sym)
         return lots * current_rate * mult
