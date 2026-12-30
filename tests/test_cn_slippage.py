@@ -389,6 +389,37 @@ class TestMaxLotsNominal(unittest.TestCase):
         self.assertEqual(max_lots_nominal("M", 2866.0, -100.0), 0)
 
 
+class TestE2EVerifyTeeth(unittest.TestCase):
+    """P1-2 造牙：s3_e2e_verify.check_entry_slippage 必须能炸零滑点。"""
+
+    def setUp(self):
+        sys.path.insert(0, str(ROOT / "scripts"))
+        from s3_e2e_verify import check_entry_slippage
+        self.check = check_entry_slippage
+
+    def test_多头加tick_通过(self):
+        # bar_open=2653, tick=1, long → expect=2654（在 low/high 内）
+        self.assertTrue(self.check(2654.0, 2653.0, 2650.0, 2660.0, 1.0, False))
+
+    def test_多头零滑点_必须炸(self):
+        # 零滑点成交 == bar_open=2653 ≠ expect 2654
+        self.assertFalse(self.check(2653.0, 2653.0, 2650.0, 2660.0, 1.0, False))
+
+    def test_多头夹回_通过(self):
+        # bar_open+tick=2654 > high=2653.5 → clamp 到 high → 成交 2653.5 合法
+        self.assertTrue(self.check(2653.5, 2653.0, 2650.0, 2653.5, 1.0, False))
+
+    def test_空头减tick_通过(self):
+        self.assertTrue(self.check(2652.0, 2653.0, 2650.0, 2660.0, 1.0, True))
+
+    def test_空头零滑点_必须炸(self):
+        self.assertFalse(self.check(2653.0, 2653.0, 2650.0, 2660.0, 1.0, True))
+
+    def test_滑点两跳_必须炸(self):
+        # 成交 2655（+2 tick）≠ expect 2654
+        self.assertFalse(self.check(2655.0, 2653.0, 2650.0, 2660.0, 1.0, False))
+
+
 class TestInputValidation(unittest.TestCase):
     """P2-3 补强：bool 是 int 子类（lots=True 不得通过）+ price<=0 校验。"""
 

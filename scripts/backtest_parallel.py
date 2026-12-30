@@ -101,22 +101,24 @@ def main():
             pair, summary = fut.result()
             results[pair] = summary
 
-    # 汇总表
-    print("\n===== 并行回测汇总 =====")
+    # 汇总表（P2-2 修正：各品种独立钱包，profit_total 不可相加——
+    # 只列示各品种独立结果；总笔数仅作机制冒烟指标，非组合经济结论）
+    print("\n===== 并行回测汇总（各品种独立 100k 钱包，互不合并）=====")
     total_trades = 0
-    total_profit = 0.0
+    ok_n = 0
     for p, s in results.items():
         if "trades" in s:
             total_trades += s["trades"]
-            total_profit += s["profit_total"]
+            ok_n += 1
             print(f"{p:18s} {s['trades']:>4}笔  净{s['profit_total']:>10.2f}  "
                   f"胜率{s['winrate']}  {s['elapsed_min']}min")
         else:
             print(f"{p:18s} FAIL rc={s.get('rc')} {s.get('err', '')[:120]}")
-    print(f"\n合计: {total_trades} 笔 / 净 {total_profit:.2f} / "
-          f"墙钟 {round((time.time()-t0)/60, 1)} min")
-    print("注：各品种 zip 独立落盘 backtest_results/（par_<品种>_<ts>.zip），"
-          "全品种合并口径=各 zip 独立读取，勿直接相加作单一回测结论")
+    print(f"\n完成 {ok_n}/{len(pairs)} 品种 / 有交易合计 {total_trades} 笔（独立钱包"
+          f"冒烟，非组合口径）/ 墙钟 {round((time.time()-t0)/60, 1)} min")
+    print("注：各品种 zip 独立落盘 backtest_results/（par_<品种>_<ts>.zip）；"
+          "组合口径（同 wallet/max_open_trades）需单跑全品种回测；"
+          "精确成本口径用 scripts/cn_cost_restate.py 逐笔重算")
     return 0 if all(s.get("rc") == 0 for s in results.values()) else 1
 
 

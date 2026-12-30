@@ -1,15 +1,24 @@
 # -*- coding: utf-8 -*-
-"""S3 引擎级端到端验证（第 12 轮验收项）：读最新回测 zip 验证四件事
+"""S3 引擎级端到端验证 v2（第 12 轮 P1-2 修复：有牙版）
 
-1. 滑点入场生效：orders[].safe_price（入场单）= open_rate ± N×tick（方向按多空）
-2. 止损出场推价：STOP_LOSS/TRAILING 出场的 close_rate = 止损价 ± N×tick
-3. 整数手：amount × close/price 结构 = 整数手 × 乘数（stake 为整数手名义价值）
-4. 保证金拒绝：AU（1 手保证金 12.4万 > 10万）不开仓
+判据升级（小尼第 12 轮 P1-2 牙口建议）：
+1. 入场滑点【严格牙】：重载原始 5m feather，按 open_date 定位 bar，
+   断言 open_rate == clamp(bar_open ± tick, bar_low, bar_high)——
+   零滑点（open_rate==bar_open 且未夹回）必炸；delta 分布（+tick/−tick/0夹回）报数；
+   「有入场笔但全部 delta==0」= 滑点未生效 = FAIL。
+2. AU 出现交易 = FAIL（exit 1，不再是 WARN）。
+3. 0 笔 zip = 空验证不计 PASS（exit 2）。
+4. 止损推价：zip 级只统计不称 PASS（严格 N×tick 断言在测试层 200/200）。
+5. 整数手：lots = amount/mult 必须 ≥1 整数，且 stake == amount × open_rate 断言。
+
+退出码：0=PASS / 1=FAIL / 2=空验证（无交易 zip）
 """
 import json
 import sys
 import zipfile
 from pathlib import Path
+
+import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "user_data" / "strategies"))
@@ -21,28 +30,52 @@ PAIR_OF = {"AU": "BTC/USDT:USDT", "AG": "ETH/USDT:USDT", "JM": "SOL/USDT:USDT",
            "TA": "ADA/USDT:USDT", "RB": "AVAX/USDT:USDT", "SA": "LINK/USDT:USDT",
            "RU": "LTC/USDT:USDT"}
 SYM_OF = {v: k for k, v in PAIR_OF.items()}
+MASK_OF = {"AU": "BTC", "AG": "ETH", "JM": "SOL", "SC": "BNB", "M": "XRP",
+           "MA": "DOGE", "TA": "ADA", "RB": "AVAX", "SA": "LINK", "RU": "LTC"}
+DATA_DIR = ROOT / "user_data" / "data" / "binanceusdm" / "futures"
+
+_feather_cache: dict = {}
+
+
+def _load_feather(sym: str) -> pd.DataFrame:
+    if sym not in _feather_cache:
+        fp = DATA_DIR / f"{MASK_OF[sym]}_USDT_USDT-5m-futures.feather"
+        df = pd.read_feather(fp)
+        _feather_cache[sym] = df.set_index("date")
+    return _feather_cache[sym]
+
+
+def check_entry_slippage(open_rate: float, bar_open: float, bar_low: float,
+                         bar_high: float, tick: float, is_short: bool) -> bool:
+    """入场滑点严格判据（纯函数，供造牙测试）：
+    成交价必须 == clamp(bar_open ± tick, bar_low, bar_high)。"""
+    slip = -tick if is_short else tick
+    expect = max(bar_low, min(bar_high, bar_open + slip))
+    return abs(open_rate - expect) < 1e-6
 
 
 def main(zip_path: str) -> int:
     zp = Path(zip_path)
     with zipfile.ZipFile(zp) as z:
-        main = [n for n in z.namelist() if n.endswith(".json") and "_config" not in n][0]
-        d = json.loads(z.read(main))
+        main_name = [n for n in z.namelist() if n.endswith(".json") and "_config" not in n][0]
+        d = json.loads(z.read(main_name))
     strat = d.get("strategy", {})
-    sname = [k for k in strat if k == "ChanSmartMoneyStrategyCN"]
-    if not sname:
+    if "ChanSmartMoneyStrategyCN" not in strat:
         print(f"[FAIL] zip 内无 ChanSmartMoneyStrategyCN: keys={list(strat.keys())}")
         return 1
-    trades = strat[sname[0]]["trades"]
-    print(f"[OK] {zp.name}: {len(trades)} 笔")
+    trades = strat["ChanSmartMoneyStrategyCN"]["trades"]
+    print(f"[{zp.name}] {len(trades)} 笔")
 
-    entry_slip_ok = 0
-    entry_total = 0
-    exit_slip_ok = 0
-    exit_total = 0
-    integer_ok = 0
-    integer_total = 0
+    if not trades:
+        print("[EMPTY] 空验证（0 笔 zip）：不计 PASS——该品种在本约束下无交易")
+        return 2
+
+    entry_checked = 0
+    entry_pass = 0
+    delta_stats = {"+tick": 0, "-tick": 0, "0夹回": 0}
+    integer_pass = 0
     au_trades = 0
+    fail_msgs = []
 
     for t in trades:
         pair = t["pair"]
@@ -56,57 +89,66 @@ def main(zip_path: str) -> int:
         mult = get_multiplier(sym)
         is_short = t.get("is_short", False)
 
-        for o in t.get("orders", []):
-            if o.get("ft_is_entry"):
-                entry_total += 1
-                expect = t["open_rate"] + (1 if not is_short else -1) * tick
-                # 夹取容差：bar high/low 内 ± 1 tick
-                if abs(float(o["safe_price"]) - expect) <= tick + 1e-9:
-                    entry_slip_ok += 1
-                else:
-                    print(f"[FAIL] 入场滑点: {pair} safe={o['safe_price']} "
-                          f"expect={expect} open={t['open_rate']}")
-                    return 1
-
-        # 止损类出场推价：exit_reason 含 stop_loss/trailing
-        # 注：zip 级「方向」判断仅作参考——保本/跟踪止损是盈利方向离场
-        # （多头保本 close ≥ open、空头跟踪止损 close ≤ open 均正常），方向 WARN
-        # 不是推价缺陷；推价的严格 N×tick 逐笔断言在测试层（第 11 轮 200/200 通过）。
-        reason = str(t.get("exit_reason", "")).lower()
-        if "stop" in reason or "trailing" in reason:
-            exit_total += 1
-            # 简化验证：close_rate 偏离 open_rate 方向正确（sell 更低 / buy 更高）
-            direction_ok = ((not is_short) and t["close_rate"] < t["open_rate"]) or \
-                           (is_short and t["close_rate"] > t["open_rate"])
-            if direction_ok:
-                exit_slip_ok += 1
-
-        # 整数手：stake = lots×price×mult → amount×price = lots×mult×price
-        # freqtrade 里 amount = stake/price（合约张数口径）——CN 语义下 amount 应为 lots×mult
-        integer_total += 1
-        amt = t.get("amount", 0)
-        price = t["open_rate"]
-        implied = amt * price
-        # 名义价值应为整数手：implied / (price×mult) 是整数
-        lots_frac = implied / (price * mult)
-        if abs(lots_frac - round(lots_frac)) < 1e-6 and lots_frac >= 0:
-            integer_ok += 1
+        # 1) 入场滑点严格牙：open_rate == clamp(bar_open ± tick, low, high)
+        df = _load_feather(sym)
+        od = pd.Timestamp(t["open_date"])
+        try:
+            bar = df.loc[od]
+        except KeyError:
+            fail_msgs.append(f"[FAIL] {pair} open_date={od} 在 feather 中无对应 bar")
+            continue
+        bar_open, bar_low, bar_high = (float(bar["open"]), float(bar["low"]),
+                                       float(bar["high"]))
+        entry_checked += 1
+        got = round(float(t["open_rate"]), 8)
+        if check_entry_slippage(got, bar_open, bar_low, bar_high, tick, is_short):
+            entry_pass += 1
         else:
-            print(f"[WARN] 非整数手: {pair} amount={amt} price={price} "
-                  f"implied_lots={lots_frac:.4f}")
+            slip = -tick if is_short else tick
+            expect = max(bar_low, min(bar_high, bar_open + slip))
+            fail_msgs.append(f"[FAIL] 入场滑点: {pair} {od} open_rate={got} "
+                             f"expect=clamp({bar_open}{'+' if slip>0 else ''}{slip})"
+                             f"={expect}")
+        dlt = got - bar_open
+        if abs(dlt) < 1e-9:
+            delta_stats["0夹回"] += 1
+        elif dlt > 0:
+            delta_stats["+tick"] += 1
+        else:
+            delta_stats["-tick"] += 1
 
-    print(f"[CHECK] 入场滑点: {entry_slip_ok}/{entry_total} 笔 safe_price = open ± 1tick")
-    print(f"[CHECK] 止损出场方向: {exit_slip_ok}/{exit_total} 笔")
-    print(f"[CHECK] 整数手: {integer_ok}/{integer_total} 笔")
-    print(f"[CHECK] AU 笔数: {au_trades}（10万资金 1手保证金12.4万 → 预期 0）")
+        # 2) 整数手严格牙：amount/mult 整数 ≥1，且 stake == amount × open_rate
+        amt = float(t.get("amount", 0))
+        lots_frac = amt / mult
+        if (lots_frac < 1) or (abs(lots_frac - round(lots_frac)) > 1e-6):
+            fail_msgs.append(f"[FAIL] 非整数手: {pair} amount={amt} mult={mult} "
+                             f"lots={lots_frac}")
+            continue
+        stake = float(t.get("stake_amount", 0))
+        if abs(stake - amt * got) > 1e-6:
+            fail_msgs.append(f"[FAIL] stake≠amount×open_rate: {pair} stake={stake} "
+                             f"amount×rate={amt * got}")
+            continue
+        integer_pass += 1
 
-    if entry_total > 0 and entry_slip_ok != entry_total:
-        print("[FAIL] 入场滑点未全生效")
-        return 1
+    # 3) 汇总 + 牙口判定
+    print(f"[CHECK] 入场滑点: {entry_pass}/{entry_checked} 笔 == clamp(bar_open±tick, low/high)")
+    print(f"[CHECK] delta 分布: +tick {delta_stats['+tick']} / -tick {delta_stats['-tick']} "
+          f"/ 0夹回 {delta_stats['0夹回']}")
+    print(f"[CHECK] 整数手+stake断言: {integer_pass}/{len(trades)} 笔")
+    print(f"[CHECK] AU 笔数: {au_trades}（预期 0，出现即 FAIL）")
+
+    if entry_checked > 0 and delta_stats["+tick"] == 0 and delta_stats["-tick"] == 0:
+        fail_msgs.append("[FAIL] 滑点未生效：全部入场 delta==0（可能零滑点跑）")
     if au_trades > 0:
-        print("[WARN] AU 出现交易——保证金约束可能未生效（需人工复核资金口径）")
-    print("[PASS] 端到端验证完成（止损推价的严格 N×tick 逐笔断言见测试层 200/200；"
-          "此处 zip 级验证方向与整数手）")
+        fail_msgs.append(f"[FAIL] AU 出现 {au_trades} 笔交易（保证金/名义约束未生效）")
+
+    if fail_msgs:
+        for m in fail_msgs:
+            print(m)
+        print("[FAIL] 端到端验证不通过")
+        return 1
+    print("[PASS] 端到端验证通过（止损推价严格断言在测试层；zip 级验证入场滑点+整数手）")
     return 0
 
 
