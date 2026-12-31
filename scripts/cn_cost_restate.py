@@ -107,10 +107,23 @@ def main(zip_path: str, caliber: str = "primary", original_equity: float = 10000
     ORIGINAL_EQUITY = original_equity
     NOMINAL_EQUITY = ORIGINAL_EQUITY * NOMINAL_MULT
     # 读 sidecar：pair → trade_id → 首张止损单价（第 15 轮起 dump 全量 dict）
+    # P2 收尾项 3（12-31）：多文件防护——目录下 >1 个 _first_sl_*.json 时 fail-closed
+    # （并行回测多进程残留无法确定本轮对应文件，.update 互覆=跨 run 污染）；
+    # 支持直接传单文件路径（按本轮 zip 绑定）。
     first_sl: dict = {}
     if first_sl_dir:
         p = Path(first_sl_dir)
-        for f in p.glob("_first_sl_*.json"):
+        if p.is_file():
+            sl_files = [p]
+        else:
+            sl_files = sorted(p.glob("_first_sl_*.json"))
+        if len(sl_files) > 1:
+            print(f"[FAIL] sidecar 目录存在 {len(sl_files)} 个 _first_sl_*.json"
+                  f"（多 run 残留，无法确定本轮对应文件，防跨 run 覆盖污染）: "
+                  f"{[f.name for f in sl_files]}")
+            print("[提示] 运行前清目录（仅保留本轮 run 的 sidecar）或直接传单文件路径")
+            return 2
+        for f in sl_files:
             try:
                 d = json.loads(f.read_text(encoding="utf-8"))
                 if "sl" in d and "pair" in d:
@@ -175,9 +188,8 @@ def main(zip_path: str, caliber: str = "primary", original_equity: float = 10000
               f"{sorted(risk_sl_original)[len(risk_sl_original)//2]:.2f}% / "
               f"max {max(risk_sl_original):.2f}%")
     elif risk_static_original:
-        print("[提示] sidecar 未采集到有效止损单（12-30 实测：上游 custom_stoploss "
-              "r 全>0 被引擎方向校验全拒，有效止损=初始−20% 静态）——单笔风险用该口径，"
-              "上游止损体系修复后自动切首张止损单主口径")
+        print("[提示] sidecar 未采集到首张止损单（sidecar 缺失或未指定 --first-sl-dir），"
+              "单笔风险退用 −20% 静态占位口径；指定 sidecar 后自动切首张止损单主口径")
     if risk_static_original:
         print(f"单笔风险·−20% 静态占位参考（极端值）: max {max(risk_static_original):.2f}%")
     if worst_profit:
@@ -185,8 +197,9 @@ def main(zip_path: str, caliber: str = "primary", original_equity: float = 10000
         print(f"最差已实现单笔 net: {wp:,.2f} 元（{wp / ORIGINAL_EQUITY * 100:+.2f}% "
               f"原权益）——对比阶段0「每笔限亏1~2万」与 Phase3「单笔风险≤1.5%」")
     # 判定分列（小尼第 14 轮 P1-5 修）：回撤 20% 与单笔风险 2%/1.5% 分列，不混用阈值
-    verdict = "PASS" if dd_pct_original <= 20.0 else "FAIL"
-    print(f"[风控判据·回撤] 原始口径 realized-回撤 {dd_pct_original:.2f}% ≤ 20%（阶段 0 约束）→ {verdict}")
+    dd_fail = dd_pct_original > 20.0
+    print(f"[风控判据·回撤] 原始口径 realized-回撤 {dd_pct_original:.2f}% ≤ 20%"
+          f"（阶段 0 约束）→ {'FAIL' if dd_fail else 'PASS'}")
     # 单笔风险判据行：sidecar 空（无首张止损单）时按 −20% 静态也判（小尼 P1-5：
     # 不能静默跳过判据行），并标注口径来源
     if risk_sl_original:
@@ -195,12 +208,20 @@ def main(zip_path: str, caliber: str = "primary", original_equity: float = 10000
         rr, src = max(risk_static_original), "−20%静态（首张止损单未测，极端上界）"
     else:
         rr, src = None, ""
+    risk_fail = False
     if rr is not None:
         over_s0 = rr > 2.0  # 阶段0：单笔风险额2%=每笔限亏1~2万（100万×2%=2万）
         over_p3 = rr > 1.5  # Phase3 流水线设计：单笔风险≤1.5%
-        tag = "FAIL" if over_s0 else "PASS"
-        print(f"[风控判据·单笔风险] max {rr:.2f}% 原始权益（{src}）：阶段0 2%（每笔限亏≤2万）→ {tag}；"
+        risk_fail = over_s0 or over_p3  # 任一阈值 FAIL 即风险闸 FAIL（fail-closed）
+        tag = "FAIL" if risk_fail else "PASS"
+        print(f"[风控判据·单笔风险] max {rr:.2f}% 原始权益（{src}）：阶段0 2%（每笔限亏≤2万）"
+              f"→ {'FAIL' if over_s0 else 'PASS'}；"
               f"Phase3 ≤1.5% → {'FAIL' if over_p3 else 'PASS'}")
+    # 总闸 AND（小尼 P2 收尾项 2 · 12-31）：回撤与单笔风险分列输出判据，
+    # 任一 FAIL ⇒ 总 verdict=FAIL 且退出码非 0（防回撤 PASS 而单笔 FAIL 时 rc=0 放行机读闸）
+    verdict = "PASS" if (not dd_fail and not risk_fail) else "FAIL"
+    print(f"[总闸] 回撤 {'PASS' if not dd_fail else 'FAIL'} AND 单笔风险 "
+          f"{'PASS' if not risk_fail else 'FAIL'} → 总 verdict={verdict}")
     return 0 if verdict == "PASS" else 1
 
 
