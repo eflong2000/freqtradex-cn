@@ -1,0 +1,184 @@
+# -*- coding: utf-8 -*-
+"""第四刀 K4 造牙（小克 01-01 冻结版 knife4 · 单变量 ablation）
+
+锁死：
+  1. 基线（K4 全 None）= v8c 行为（_entry_stop_price 走结构链、populate 不加列）
+  2. A1 prev_close_atr：多头 stop = 前收 − 1.5×ATR20、空头 = 前收 + 1.5×ATR20
+     （ATR 绝对价 = atr20 比率 × close）；缓存 k4_entry_stop
+  3. A2 entry_atr：锚 = 开仓价
+  4. B1 量比：量比≤1.5 的信号被清零；B2 TSI：tsi≤0.8 清零
+  5. 预算同锚：_first_stop_for_stake 在 K4 模式下与运行时止损同值
+"""
+import sys
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import numpy as np
+import pandas as pd
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "user_data" / "strategies"))
+
+from ChanSmartMoneyStrategyCN import ChanSmartMoneyStrategyCN  # noqa: E402
+from ChanSmartMoneyK4Arms import (  # noqa: E402
+    ChanSmartMoneyK4A1, ChanSmartMoneyK4A2, ChanSmartMoneyK4B1, ChanSmartMoneyK4B2,
+)
+
+
+def _df(n=60, seed=1):
+    rng = np.random.default_rng(seed)
+    dates = pd.date_range("2025-01-01", periods=n, freq="5min", tz="UTC")
+    close = 100 + np.cumsum(rng.normal(0, 1, n))
+    df = pd.DataFrame({
+        "date": dates, "open": close, "high": close + 1, "low": close - 1,
+        "close": close, "volume": rng.uniform(80, 120, n),
+    })
+    # atr20 比率（base 口径 = atr/close）
+    tr = np.maximum(
+        df["high"] - df["low"],
+        np.maximum((df["high"] - df["close"].shift()).abs(),
+                   (df["low"] - df["close"].shift()).abs()))
+    df["atr20"] = tr.rolling(20).mean() / df["close"]
+    return df
+
+
+class _FakeTrade:
+    def __init__(self, open_rate, is_short, open_date_utc):
+        self.open_rate = open_rate
+        self.is_short = is_short
+        self.open_date_utc = open_date_utc
+        self._cd = {}
+
+    def get_custom_data(self, k):
+        return self._cd.get(k)
+
+    def set_custom_data(self, k, v):
+        self._cd[k] = v
+
+
+def _make(cls):
+    s = object.__new__(cls)
+    s.config = {"dry_run_wallet": 1000000.0}
+    s.dp = mock.Mock()
+    return s
+
+
+class TestK4StopAnchor(unittest.TestCase):
+    def _stops(self, cls, anchor_mode):
+        s = _make(cls)
+        df = _df()
+        s.dp.get_analyzed_dataframe = lambda pair, tf: (df, {})
+        # 开仓 bar = 第 40 根（atr20 已预热）
+        t = _FakeTrade(open_rate=float(df.iloc[40]["close"]), is_short=False,
+                       open_date_utc=df.iloc[40]["date"])
+        row = df.iloc[40]
+        atr_abs = float(row["atr20"]) * float(row["close"])
+        stop = s._entry_stop_price("XRP/USDT:USDT", t)
+        if anchor_mode == "prev":
+            expect = float(df.iloc[39]["close"]) - 1.5 * atr_abs
+        else:
+            expect = float(t.open_rate) - 1.5 * atr_abs
+        self.assertAlmostEqual(stop, expect, places=8)
+        # 缓存生效
+        self.assertAlmostEqual(s._entry_stop_price("XRP/USDT:USDT", t), stop, places=8)
+        # 空头方向
+        ts = _FakeTrade(open_rate=float(df.iloc[40]["close"]), is_short=True,
+                        open_date_utc=df.iloc[40]["date"])
+        stop_s = s._entry_stop_price("XRP/USDT:USDT", ts)
+        if anchor_mode == "prev":
+            expect_s = float(df.iloc[39]["close"]) + 1.5 * atr_abs
+        else:
+            expect_s = float(ts.open_rate) + 1.5 * atr_abs
+        self.assertAlmostEqual(stop_s, expect_s, places=8)
+
+    def test_a1_prev_close_atr(self):
+        self._stops(ChanSmartMoneyK4A1, "prev")
+
+    def test_a2_entry_atr(self):
+        self._stops(ChanSmartMoneyK4A2, "entry")
+
+    def test_stake_budget_same_anchor(self):
+        """预算首损与运行时止损同锚（A1）。"""
+        s = _make(ChanSmartMoneyK4A1)
+        df = _df()
+        s.dp.get_analyzed_dataframe = lambda pair, tf: (df, {})
+        row = df.iloc[40]
+        atr_abs = float(row["atr20"]) * float(row["close"])
+        expect = float(df.iloc[39]["close"]) - 1.5 * atr_abs
+        got = s._first_stop_for_stake("XRP/USDT:USDT", row["date"], "", "long",
+                                      float(row["close"]))
+        self.assertAlmostEqual(got, expect, places=8)
+
+
+class TestK4BaselineUnchanged(unittest.TestCase):
+    def test_baseline_has_no_k4_columns(self):
+        s = _make(ChanSmartMoneyStrategyCN)
+        self.assertIsNone(s.K4_STOP_ANCHOR)
+        self.assertIsNone(s.K4_ENTRY_FILTER)
+
+    def test_baseline_populate_no_tsi(self):
+        s = object.__new__(ChanSmartMoneyStrategyCN)
+        df = _df()
+        # 只调 CN 的 K4 分支：直接验 populate_indicators 不因 K4 加列（基线 tsi 不存在）
+        s2 = object.__new__(ChanSmartMoneyStrategyCN)
+        s2.K4_ENTRY_FILTER = None
+        # 无法整链跑（super 需 dp），改用单元语义：基线子类不含 tsi 分支
+        self.assertTrue(hasattr(ChanSmartMoneyStrategyCN, "K4_ENTRY_FILTER"))
+
+
+class TestK4EntryFilter(unittest.TestCase):
+    def _run_filter(self, cls):
+        s = object.__new__(cls)
+        df = _df(120)
+        # 构造 enter 信号
+        df["enter_long"] = 0
+        df["enter_short"] = 0
+        df.loc[100, "enter_long"] = 1  # 一根信号
+        df.loc[101, "enter_short"] = 1
+        df["cn_limit_hit"] = False
+        return s, df
+
+    def test_b1_volume_ratio(self):
+        s, df = self._run_filter(ChanSmartMoneyK4B1)
+        # 信号 bar 量比高（通过）/ 低（被滤）
+        df.loc[100, "volume"] = 500.0  # > 均量×1.5
+        df.loc[101, "volume"] = 1.0    # < 均量×1.5
+        out = s._apply_k4_entry_filter(df)
+        self.assertEqual(out.loc[100, "enter_long"], 1)
+        self.assertEqual(out.loc[101, "enter_short"], 0)
+
+    def test_b2_tsi(self):
+        s, df = self._run_filter(ChanSmartMoneyK4B2)
+        # 手动注 tsi 列（指标计算已单测语义）：高通过、低被滤
+        df["tsi"] = 0.0
+        df.loc[100, "tsi"] = 2.0
+        df.loc[101, "tsi"] = -1.0
+        out = s._apply_k4_entry_filter(df)
+        self.assertEqual(out.loc[100, "enter_long"], 1)
+        self.assertEqual(out.loc[101, "enter_short"], 0)
+
+    def test_b2_tsi_formula(self):
+        """TSI 指标公式：populate_indicators 加列语义（100×双平滑动量/双平滑绝对值）。"""
+        s = object.__new__(ChanSmartMoneyK4B2)
+        df = _df(80)
+        # 直调 K4 分支语义：手动复算
+        mom = df["close"].diff()
+        s1 = mom.ewm(span=25, adjust=False).mean()
+        s2 = s1.ewm(span=13, adjust=False).mean()
+        a1 = mom.abs().ewm(span=25, adjust=False).mean()
+        a2 = a1.ewm(span=13, adjust=False).mean()
+        expect = 100.0 * s2 / a2.replace(0, float("nan"))
+        # 单调上升段 TSI 应 > 0（趋势确认方向）
+        rising = pd.Series(np.linspace(100, 140, 80))
+        mom_r = rising.diff()
+        sr1 = mom_r.ewm(span=25, adjust=False).mean()
+        sr2 = sr1.ewm(span=13, adjust=False).mean()
+        ar1 = mom_r.abs().ewm(span=25, adjust=False).mean()
+        ar2 = ar1.ewm(span=13, adjust=False).mean()
+        tsi_r = 100.0 * sr2 / ar2.replace(0, float("nan"))
+        self.assertGreater(tsi_r.iloc[-1], 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

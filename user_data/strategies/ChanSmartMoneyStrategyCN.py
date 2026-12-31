@@ -16,6 +16,7 @@ from ChanSmartMoneyStrategy import ChanSmartMoneyStrategy
 
 import json
 import os
+from typing import Optional
 
 import pandas as pd
 from freqtrade.persistence import Trade
@@ -94,6 +95,30 @@ class ChanSmartMoneyStrategyCN(ChanSmartMoneyStrategy):
     def populate_indicators(self, dataframe, metadata):
         dataframe = super().populate_indicators(dataframe, metadata)
         dataframe = self._add_cn_limit(dataframe, metadata)
+        if self.K4_ENTRY_FILTER == "tsi":
+            # 标准 TSI 双平滑（25/13 经典参数）：TSI=100×EMA(EMA(mom,25),13)/
+            # EMA(EMA(|mom|,25),13)。冻结阈值 >0.8（B2 冻结版）。基线不算（列不增）。
+            mom = dataframe["close"].diff()
+            s1 = mom.ewm(span=25, adjust=False).mean()
+            s2 = s1.ewm(span=13, adjust=False).mean()
+            a1 = mom.abs().ewm(span=25, adjust=False).mean()
+            a2 = a1.ewm(span=13, adjust=False).mean()
+            dataframe["tsi"] = 100.0 * s2 / a2.replace(0, float("nan"))
+        return dataframe
+
+    def _apply_k4_entry_filter(self, dataframe):
+        """K4 进场筛选（单变量，一次一个条件——B1 量比 / B2 TSI；基线 None 不动）。
+        独立方法便于单测（不依赖 base populate 全链）。"""
+        if self.K4_ENTRY_FILTER == "volume_ratio":
+            vol = dataframe["volume"]
+            ok = (vol > vol.rolling(20).mean() * 1.5)
+            dataframe.loc[~ok.fillna(False), ["enter_long", "enter_short"]] = 0
+        elif self.K4_ENTRY_FILTER == "tsi":
+            ok = dataframe["tsi"] > 0.8
+            dataframe.loc[~ok.fillna(False), ["enter_long", "enter_short"]] = 0
+        elif self.K4_ENTRY_FILTER == "multi_tf":
+            ok = dataframe["mtf_confirm"].fillna(False)
+            dataframe.loc[~ok, ["enter_long", "enter_short"]] = 0
         return dataframe
 
     def populate_entry_trend(self, dataframe, metadata):
@@ -101,7 +126,7 @@ class ChanSmartMoneyStrategyCN(ChanSmartMoneyStrategy):
         # 触板 bar 信号不可成交（封板无法入场）
         dataframe["enter_long"] = (dataframe["enter_long"] & ~dataframe["cn_limit_hit"]).astype(int)
         dataframe["enter_short"] = (dataframe["enter_short"] & ~dataframe["cn_limit_hit"]).astype(int)
-        return dataframe
+        return self._apply_k4_entry_filter(dataframe)
 
     def populate_exit_trend(self, dataframe, metadata):
         dataframe = super().populate_exit_trend(dataframe, metadata)
@@ -227,6 +252,17 @@ class ChanSmartMoneyStrategyCN(ChanSmartMoneyStrategy):
     ARM_A_TIERS = ((0.05, 0.75), (0.10, 0.50), (0.15, 0.25))  # 探索臂 DD 分层（5/10/15 原值）
     ARM_C_BUDGET_MULT = 0.5  # ArmC 静态减半：组合 4%→2%、品种 2%→1%（单笔 1.5% 不动）
     ORIGINAL_EQUITY = 1000000.0  # 原始权益固定分母（ArmA 冻结式 abs/1M）
+
+    # ---- 第四刀 K4 钩子（小克 01-01 冻结版 knife4 · 单变量 ablation）----
+    # K4_STOP_ANCHOR：止损锚替换（None=结构基线 / 'prev_close_atr'=A1 前收 ATR /
+    #   'entry_atr'=A2 入场 ATR），k=1.5×ATR(20) 冻结；止盈/入场/仓位/预算不动。
+    # K4_ENTRY_FILTER：进场筛选（None / 'volume_ratio'=B1 量比>1.5 / 'tsi'=B2
+    #   TSI>0.8 / 'multi_tf'=B3 1h 同向，定义确认后落）。
+    # 基线（None/None）行为与 v8c 逐位一致——V9_MODE 与 K4 正交。
+    K4_STOP_ANCHOR = None
+    K4_ENTRY_FILTER = None
+    K4_ATR_K = 1.5
+    K4_ATR_LEN = 20  # 引擎侧 ATR 列 atr20 已按 20 根算（base 策略），常量对齐
     GATE_UTC_HOURS = frozenset({6, 14})  # 门控：北京14时(UTC6)/22时(UTC14)=休市前1h 不开新仓
 
     def _open_nominal_risk(self, sym=None) -> float:
@@ -316,6 +352,48 @@ class ChanSmartMoneyStrategyCN(ChanSmartMoneyStrategy):
             return self._arm_a_scale()
         return 1.0
 
+    def _k4_atr_stop(self, pair: str, current_time, anchor: float, is_short: bool) -> Optional[float]:
+        """K4 止损锚：anchor ± K4_ATR_K×ATR(20)。anchor=prev_close(A1)/entry(A2)。
+        与 _first_stop_for_stake 共用——仓位预算首损与运行时止损同锚（单变量纯净）。
+        ATR 取开仓 bar 的 atr20 比率列 × close（base 策略 atr20 存的是 atr/close）。"""
+        dataframe, _ = self.dp.get_analyzed_dataframe(pair, self.timeframe)
+        if dataframe is None or len(dataframe) == 0:
+            return None
+        idx = max(self._open_candle_index(dataframe["date"], current_time), 0)
+        row = dataframe.iloc[idx]
+        atr_ratio = row.get("atr20")
+        if atr_ratio is None or pd.isna(atr_ratio) or float(atr_ratio) <= 0:
+            return None
+        atr_abs = float(atr_ratio) * float(row["close"])
+        if is_short:
+            return anchor + self.K4_ATR_K * atr_abs
+        return anchor - self.K4_ATR_K * atr_abs
+
+    def _entry_stop_price(self, pair: str, trade) -> Optional[float]:
+        """K4 覆盖：止损锚替换（单变量——只换 entry_stop 锚，动态止损候选链/
+        保本位/止盈/仓位不动）。基线（K4_STOP_ANCHOR=None）走结构链。"""
+        if self.K4_STOP_ANCHOR is None:
+            return super()._entry_stop_price(pair, trade)
+        cached = trade.get_custom_data("k4_entry_stop")
+        if cached is not None:
+            return float(cached)
+        dataframe, _ = self.dp.get_analyzed_dataframe(pair, self.timeframe)
+        if dataframe is None or len(dataframe) == 0:
+            return None
+        idx = max(self._open_candle_index(dataframe["date"], trade.open_date_utc), 0)
+        if self.K4_STOP_ANCHOR == "prev_close_atr":
+            anchor = float(dataframe.iloc[idx - 1]["close"]) if idx > 0 \
+                else float(dataframe.iloc[idx]["close"])
+        elif self.K4_STOP_ANCHOR == "entry_atr":
+            anchor = float(trade.open_rate)
+        else:
+            return None
+        price = self._k4_atr_stop(pair, trade.open_date_utc, anchor, bool(trade.is_short))
+        if price is None:
+            return None
+        trade.set_custom_data("k4_entry_stop", price)
+        return price
+
     def _first_stop_for_stake(self, pair: str, current_time, entry_tag, side: str,
                               entry_price: float):
         """custom_stake_amount 时点复刻首张止损单价（1:1 复刻运行时链
@@ -327,6 +405,18 @@ class ChanSmartMoneyStrategyCN(ChanSmartMoneyStrategy):
           _special_entry_stop 的有效性判断（原链用 trade.open_rate）。
         - 全链取不到（结构列缺失）→ None → 上层 fail-closed 拒绝入场。
         """
+        if self.K4_STOP_ANCHOR is not None:
+            # K4 模式：预算首损与运行时止损同锚（单变量纯净）
+            if self.K4_STOP_ANCHOR == "prev_close_atr":
+                dataframe, _ = self.dp.get_analyzed_dataframe(pair, self.timeframe)
+                if dataframe is None or len(dataframe) == 0:
+                    return None
+                idx = max(self._open_candle_index(dataframe["date"], current_time), 0)
+                anchor = float(dataframe.iloc[idx - 1]["close"]) if idx > 0 \
+                    else float(dataframe.iloc[idx]["close"])
+            else:  # entry_atr
+                anchor = float(entry_price)
+            return self._k4_atr_stop(pair, current_time, anchor, side == "short")
         dataframe, _ = self.dp.get_analyzed_dataframe(pair, self.timeframe)
         if dataframe is None or len(dataframe) == 0:
             return None
