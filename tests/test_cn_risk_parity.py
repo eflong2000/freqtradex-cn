@@ -209,112 +209,146 @@ class TestSingleConversionSource(unittest.TestCase):
 
 
 class TestCombRiskCap(unittest.TestCase):
-    """组合回撤约束牙（预注册 12-31 883fa0f：组合总风险预算 4% + 品种 cap 2%）。"""
+    """组合回撤约束牙（预注册 12-31 883fa0f：组合总风险预算 4% + 品种 cap 2%；
+    持仓名义风险唯一精确源 = 入场首损 memo——initial_stop_loss 是 −20% 占位、
+    stop_loss 会被棘轮在浮亏时移动，均禁用，小尼两次证伪实证）。"""
 
     @staticmethod
-    def _fake_trades(pairs_risk):
-        """构造 fake open trades（真实引擎语义）：initial_stop_loss=−20% 静态占位、
-        首损在 stop_loss、手数在 amount（=mult×手数）、is_short=False 多头。"""
-        trades = []
-        for pair, risk in pairs_risk:
-            t = mock.Mock()
-            t.pair = pair
-            t.open_rate = 2654.0
-            t.amount = 10.0 * 10.0          # M 10 手（amount=mult×手数）
-            t.initial_stop_loss = 2654.0 * 0.8  # 引擎 −20% 静态占位（旧实现误用）
-            t.stop_loss = 2654.0 - risk / (10 * 10.0)  # 首损：dist=risk/100
-            t.is_short = False
-            trades.append(t)
-        return trades
-
-    def test_引擎占位initial_stop_不参与风险(self):
-        # 真实引擎路径牙（小尼 16:15 P1 补牙）：initial_stop_loss=−20% 占位
-        # （2123.2）与首损 stop_loss（2579.2）并存。旧实现按 initial_stop_loss
-        # 算 dist=530.8 → 风险 5308×N（必炸）；新实现按 stop_loss 算 dist=74.8。
-        s = _make_strategy()
+    def _fake_trade(pair, open_ts, amount=100.0, open_rate=2654.0):
+        """真实引擎语义 fake trade：amount=mult×手数；stop_loss 可被棘轮移动。"""
         t = mock.Mock()
-        t.pair = PAIR_OF["M"]
-        t.open_rate = 2654.0
-        t.amount = 10.0          # 1 手
-        t.initial_stop_loss = 2654.0 * 0.8   # −20% 占位
-        t.stop_loss = 2579.2                 # 首损（sl<open 风险侧）
+        t.pair = pair
+        t.open_date = pd.Timestamp(open_ts)
+        t.open_rate = open_rate
+        t.amount = amount          # M: amount=10×手数
+        t.initial_stop_loss = open_rate * 0.8   # 引擎 −20% 静态占位
         t.is_short = False
-        with mock.patch("ChanSmartMoneyStrategyCN.Trade.get_open_trades",
-                        return_value=[t]):
-            got = s._open_nominal_risk()
-        self.assertAlmostEqual(got, 74.8 * 1 * 10.0, delta=1e-6,
-                               msg="initial_stop_loss 占位不得参与：748 正确，"
-                                   "5308=−20% 占位误用复发")
+        return t
 
-    def test_盈利仓剔除(self):
-        # 止损已 trailing 到盈利侧（多头 sl>open）→ 最坏亏损 0 → 风险 0
-        s = _make_strategy()
-        t = mock.Mock()
-        t.pair = PAIR_OF["M"]
-        t.open_rate = 2654.0
-        t.amount = 10.0
-        t.initial_stop_loss = 2123.2
-        t.stop_loss = 2700.0   # sl > open（盈利侧）
-        t.is_short = False
-        with mock.patch("ChanSmartMoneyStrategyCN.Trade.get_open_trades",
-                        return_value=[t]):
-            got = s._open_nominal_risk()
-        self.assertEqual(got, 0.0, msg="盈利仓风险必须为 0")
-
-    def test_空头风险侧(self):
-        # 空头：止损在 open 上方=风险侧；|open−sl| 计入
-        s = _make_strategy()
-        t = mock.Mock()
-        t.pair = PAIR_OF["M"]
-        t.open_rate = 2654.0
-        t.amount = 20.0          # 2 手
-        t.initial_stop_loss = 2654.0 * 1.2
-        t.stop_loss = 2654.0 + 60.0   # dist=60，sl>open 空头风险侧
-        t.is_short = True
-        with mock.patch("ChanSmartMoneyStrategyCN.Trade.get_open_trades",
-                        return_value=[t]):
-            got = s._open_nominal_risk()
-        self.assertAlmostEqual(got, 60.0 * 2 * 10.0, delta=1e-6,
-                               msg="空头风险侧 60×2 手×10=1200")
-
-    def _stake_with(self, pairs_risk, sym="M", max_stake=WALLET):
-        df = _df_long(2600.0)  # dist=75.8 per_risk=758
+    def _stake_with(self, open_risks, sym="M", max_stake=WALLET):
+        """open_risks: [(pair, open_ts, first_sl, cur_stop_loss), ...]。
+        已持仓首损走策略 memo（=入场时 custom_stake_amount 记录），cur_stop_loss
+        模拟棘轮后的当前止损（不参与计算）。"""
+        df = _df_long(2600.0)  # 新仓 dist=75.8 per_risk=758
+        # 新仓 bar 与 fake 持仓时间戳错开：memo key=pair|open_date，同 pair 同 bar
+        # 会覆盖（真实引擎一 bar 一信号无冲突，测试构造须防）
+        df.loc[0, "date"] = pd.Timestamp("2025-01-03 05:00:00")
         s = _make_strategy(df)
+        s._first_stop_memo = {}
+        trades = []
+        for pair, open_ts, first_sl, cur_sl in open_risks:
+            t = self._fake_trade(pair, open_ts)
+            t.stop_loss = cur_sl
+            trades.append(t)
+            s._first_stop_memo[f"{pair}|{t.open_date}"] = first_sl
         with mock.patch("ChanSmartMoneyStrategyCN.Trade.get_open_trades",
-                        return_value=self._fake_trades(pairs_risk)):
+                        return_value=trades):
             return s.custom_stake_amount(
                 pair=PAIR_OF[sym], current_time=df.iloc[0]["date"], current_rate=2654.0,
                 proposed_stake=30000.0, min_stake=10.0, max_stake=max_stake,
                 leverage=1.0, entry_tag=None, side="long")
 
+    def test_memo首损为唯一源_棘轮止损不参与(self):
+        # 小尼 16:34 证伪场景：first_sl=2617.88、棘轮后 stop_loss=2633.752（仍风险侧）
+        # memo 口径 dist=2654−2617.88=36.12 → 1 手风险 361.2；
+        # 误用 stop_loss → dist=20.248（少算 44%）；误用 initial_stop_loss → 530.8
+        s = _make_strategy()
+        t = self._fake_trade(PAIR_OF["M"], "2025-01-07 05:40:00", amount=10.0)
+        t.stop_loss = 2633.752
+        s._first_stop_memo = {f"{t.pair}|{t.open_date}": 2617.88}
+        with mock.patch("ChanSmartMoneyStrategyCN.Trade.get_open_trades",
+                        return_value=[t]):
+            got = s._open_nominal_risk()
+        self.assertAlmostEqual(got, 36.12 * 1 * 10.0, delta=1e-6,
+                               msg="首损 memo 唯一源：361.2 正确；20.248/530.8=字段误用复发")
+
+    def test_盈利仓仍按入场首损计入(self):
+        # 龙哥裁决②：约束对象=计划风险 1R（入场承诺），盈利仓不剔除
+        s = _make_strategy()
+        t = self._fake_trade(PAIR_OF["M"], "2025-01-07 05:40:00", amount=10.0)
+        t.stop_loss = 2700.0   # 已 trailing 到盈利侧
+        s._first_stop_memo = {f"{t.pair}|{t.open_date}": 2579.2}
+        with mock.patch("ChanSmartMoneyStrategyCN.Trade.get_open_trades",
+                        return_value=[t]):
+            got = s._open_nominal_risk()
+        self.assertAlmostEqual(got, (2654.0 - 2579.2) * 1 * 10.0, delta=1e-6,
+                               msg="盈利仓 1R 仍计入：748 正确")
+
+    def test_memo缺失_回退风险侧stop_loss(self):
+        # 进程重启后旧持仓：memo 缺失 → 风险侧 stop_loss 近似；盈利侧剔除
+        s = _make_strategy()
+        t = self._fake_trade(PAIR_OF["M"], "2025-01-07 05:40:00", amount=10.0)
+        t.stop_loss = 2633.752  # 风险侧（sl<open）
+        s._first_stop_memo = {}
+        with mock.patch("ChanSmartMoneyStrategyCN.Trade.get_open_trades",
+                        return_value=[t]):
+            got = s._open_nominal_risk()
+        self.assertAlmostEqual(got, (2654.0 - 2633.752) * 1 * 10.0, delta=1e-6)
+        t.stop_loss = 2700.0    # 盈利侧 → 回退口径剔除
+        with mock.patch("ChanSmartMoneyStrategyCN.Trade.get_open_trades",
+                        return_value=[t]):
+            self.assertEqual(s._open_nominal_risk(), 0.0)
+
+    def test_空头持仓_首损在open上方(self):
+        # 空头 memo 首损在 open 上方，正常计入
+        s = _make_strategy()
+        t = self._fake_trade(PAIR_OF["M"], "2025-01-07 05:40:00", amount=20.0)
+        t.is_short = True
+        t.initial_stop_loss = 2654.0 * 1.2
+        t.stop_loss = 2700.0
+        s._first_stop_memo = {f"{t.pair}|{t.open_date}": 2654.0 + 60.0}
+        with mock.patch("ChanSmartMoneyStrategyCN.Trade.get_open_trades",
+                        return_value=[t]):
+            got = s._open_nominal_risk()
+        self.assertAlmostEqual(got, 60.0 * 2 * 10.0, delta=1e-6)
+
     def test_组合预算_缩减新仓(self):
-        # 已持仓合计名义风险 35,000（3 笔），组合预算 40,000 → 余量 5,000
+        # 已持仓合计名义风险 35,000（memo 口径），组合预算 40,000 → 余量 5,000
         # 新仓 risk_lots=19（风险 14,402）→ 缩减到 int(5000/758)=6 手
-        got = self._stake_with([("XRP/USDT:USDT", 12000.0), ("ETH/USDT:USDT", 13000.0),
-                                ("BNB/USDT:USDT", 10000.0)])
+        # 10 手×dist×10 = risk → dist = risk/100；first_sl = 2654−dist
+        opens = []
+        for i, risk in enumerate((12000.0, 13000.0, 10000.0)):
+            dist = risk / 100.0
+            opens.append((["XRP/USDT:USDT", "ETH/USDT:USDT", "BNB/USDT:USDT"][i],
+                          f"2025-01-02 05:{i:02d}:00", 2654.0 - dist, 2654.0 - dist))
+        got = self._stake_with(opens)
         self.assertAlmostEqual(got, 6 * 2654 * 10, delta=6 * 2654 * 10 * 1e-6,
-                               msg="组合预算余量 5000 → 6 手，超预算缩减必须生效")
+                               msg="组合预算余量 5000 → 6 手")
 
     def test_品种cap_缩减新仓(self):
-        # 同品种（M）已持仓 18,000，cap 20,000 → 余量 2,000 → int(2000/758)=2 手
-        got = self._stake_with([("XRP/USDT:USDT", 18000.0)])
+        opens = [("XRP/USDT:USDT", "2025-01-02 05:00:00", 2654.0 - 180.0, 2654.0 - 180.0)]
+        got = self._stake_with(opens)
         self.assertAlmostEqual(got, 2 * 2654 * 10, delta=2 * 2654 * 10 * 1e-6,
                                msg="品种 cap 余量 2000 → 2 手")
 
     def test_组合预算满_硬拒_豁免不绕过(self):
-        # 已持仓 39,500 → 余量 500 < 1 手风险 758 → lots=0
-        # 3b 豁免（margin≥1 且 1 手风险≤预算）若不拦截会放行 1 手=绕过组合预算
-        got = self._stake_with([("XRP/USDT:USDT", 39500.0)])
+        opens = [("XRP/USDT:USDT", "2025-01-02 05:00:00", 2654.0 - 395.0, 2654.0 - 395.0)]
+        got = self._stake_with(opens)
         self.assertEqual(got, 0.0, msg="组合预算已满必须硬拒，3b 豁免不得绕过")
 
     def test_品种cap满_硬拒_豁免不绕过(self):
-        got = self._stake_with([("XRP/USDT:USDT", 19500.0)])  # 余量 500 < 758
+        opens = [("XRP/USDT:USDT", "2025-01-02 05:00:00", 2654.0 - 195.0, 2654.0 - 195.0)]
+        got = self._stake_with(opens)
         self.assertEqual(got, 0.0, msg="品种 cap 已满必须硬拒，3b 豁免不得绕过")
 
     def test_无持仓_不受影响(self):
         got = self._stake_with([])
         self.assertAlmostEqual(got, 19 * 2654 * 10, delta=19 * 2654 * 10 * 1e-6,
                                msg="无持仓时组合约束不得影响原风险平价仓")
+
+    def test_入场记录memo(self):
+        # custom_stake_amount 入场路径必须把 first_stop 记入 memo
+        df = _df_long(2600.0)
+        s = _make_strategy(df)
+        with mock.patch("ChanSmartMoneyStrategyCN.Trade.get_open_trades",
+                        return_value=[]):
+            s.custom_stake_amount(
+                pair=PAIR_OF["M"], current_time=df.iloc[0]["date"], current_rate=2654.0,
+                proposed_stake=30000.0, min_stake=10.0, max_stake=WALLET,
+                leverage=1.0, entry_tag=None, side="long")
+        key = f"{PAIR_OF['M']}|{df.iloc[0]['date']}"
+        self.assertAlmostEqual(s._first_stop_memo[key], 2579.2, delta=1e-6,
+                               msg="入场首损必须记录 memo（组合约束唯一精确源）")
 
 
 class TestOneLotExemption3b(unittest.TestCase):

@@ -219,26 +219,32 @@ class ChanSmartMoneyStrategyCN(ChanSmartMoneyStrategy):
     SYM_RISK_CAP_PCT = 0.02      # 单品种名义风险 cap（预注册 12-31：原始权益×2%，兜底）
 
     def _open_nominal_risk(self, sym=None) -> float:
-        """已持仓名义风险合计（原始口径 CNY）：Σ 风险侧持仓 |open−stop_loss|×手数×乘数。
-        口径说明（小尼 16:15 紧急 P1 修正）：
-        - freqtrade 的 initial_stop_loss 是入场 −20% 静态占位（v7 实证 512/516 笔
-          单笔就超组合预算），**不是**首张有效止损，禁用；
-        - 首张有效止损的运行时等价物 = stop_loss 在「风险侧」持仓上的值：trailing
-          只在有利方向移动止损（盈利时），浮亏仓的 stop_loss 恒等于入场首损；
-          盈利/保本仓（止损已越到有利侧）最坏亏损=0，风险=0 剔除。
-        - 手数用 tr.amount/乘数（引擎下单口径，不用 stake_amount 反推）。"""
+        """已持仓名义风险合计（原始口径 CNY）：Σ 持仓 |open−入场首损|×手数×乘数。
+        口径说明（小尼 16:34 第二次证伪 + 龙哥裁决②「名义风险=首损距离×手数」）：
+        - initial_stop_loss 是引擎 −20% 静态占位（第一次证伪，禁用）；
+        - stop_loss 会被棘轮/结构更新在浮亏时也向有利方向移动（v7 实证 250/258
+          笔净亏仓 final_stop 比 first_sl 更有利且仍在风险侧），≠ 入场首损
+          （第二次证伪，禁用）；
+        - 唯一精确源 = 入场时 custom_stake_amount 算出的 first_stop → 记录进
+          _first_stop_memo（key=pair|open_date，成交 bar 与 open_date 同根）。
+          进程重启后的旧持仓 memo 缺失 → 回退「风险侧 stop_loss」近似（只影响
+          dry_run 重启场景，回测单进程全程 memo 完整）。"""
+        memo = getattr(self, "_first_stop_memo", None) or {}
         total = 0.0
         for tr in Trade.get_open_trades():
             s = PAIR2SYM.get(tr.pair)
             if s is None or (sym is not None and s != sym):
                 continue
-            sl = getattr(tr, "stop_loss", None)
+            sl = memo.get(f"{tr.pair}|{tr.open_date}")
             if sl is None or sl <= 0:
-                continue
-            risk_side = ((not tr.is_short and sl < tr.open_rate)
-                         or (tr.is_short and sl > tr.open_rate))
-            if not risk_side:
-                continue  # 盈利/保本仓（止损已 trailing 到有利侧）风险 = 0
+                # 回退（进程重启后旧持仓）：风险侧 stop_loss 近似
+                sl = getattr(tr, "stop_loss", None)
+                if sl is None or sl <= 0:
+                    continue
+                risk_side = ((not tr.is_short and sl < tr.open_rate)
+                             or (tr.is_short and sl > tr.open_rate))
+                if not risk_side:
+                    continue
             m = get_multiplier(s)
             dist = abs(tr.open_rate - sl)
             lots = tr.amount / m
@@ -342,6 +348,16 @@ class ChanSmartMoneyStrategyCN(ChanSmartMoneyStrategy):
                                                 entry_price)
         if first_stop is None:
             return 0.0
+        # 记录入场首损 memo（组合约束 _open_nominal_risk 的唯一精确源：
+        # initial_stop_loss=−20% 占位 / stop_loss 会被棘轮在浮亏时移动，均不可用）。
+        # key=pair|open_date（current_time=成交 bar date 与 open_date 同根，引擎
+        # _enter_trade 实读）；若本信号最终未成交 → 幽灵条目不匹配任何真实 trade
+        # 的 key，不参与计算，无害。
+        memo = getattr(self, "_first_stop_memo", None)
+        if memo is None:
+            memo = {}
+            self._first_stop_memo = memo
+        memo[f"{pair}|{current_time}"] = first_stop
         dist = abs(entry_price - first_stop)
         risk_budget = self._risk_budget()
         # 风险平价仓（首损距离参与仓位；距离越大手数越小，每笔风险 ≤ 预算）
