@@ -226,6 +226,7 @@ class ChanSmartMoneyStrategyCN(ChanSmartMoneyStrategy):
     STATIC_MULT = 0.1484  # 对照臂静态乘数（v8c 笔数加权 9 品种口径，AU 0 笔不参与）
     ARM_A_TIERS = ((0.05, 0.75), (0.10, 0.50), (0.15, 0.25))  # 探索臂 DD 分层（5/10/15 原值）
     ARM_C_BUDGET_MULT = 0.5  # ArmC 静态减半：组合 4%→2%、品种 2%→1%（单笔 1.5% 不动）
+    ORIGINAL_EQUITY = 1000000.0  # 原始权益固定分母（ArmA 冻结式 abs/1M）
     GATE_UTC_HOURS = frozenset({6, 14})  # 门控：北京14时(UTC6)/22时(UTC14)=休市前1h 不开新仓
 
     def _open_nominal_risk(self, sym=None) -> float:
@@ -281,27 +282,28 @@ class ChanSmartMoneyStrategyCN(ChanSmartMoneyStrategy):
             budget *= self.HAIRCUT_SCALE.get(sym, 1.0)  # 品种特定；未知品种不缩放
         elif mode == "static":
             budget *= self.STATIC_MULT
-        elif mode == "armc":
-            budget *= self.ARM_C_BUDGET_MULT
+        # armc 不缩单笔预算——冻结版：单笔 1.5% 不变，只缩组合 4%→2%/品种 2%→1%
+        # （_v9_comb_cap_mult 处理；小尼第 20 轮复验钉：单笔×0.5=实现偏离）
         return budget
 
     def _arm_a_scale(self) -> float:
         """ArmA 回撤分层 scale（探索臂，不计 N_eff）：DD 口径钉死 = abs/原始权益
-        1M（冻结版写死）——分母为原始权益（100 万 CNY），分子为自 running peak 的
-        绝对跌幅；净值序列 = 原始口径 realized equity（起始权益 + 已实现利润折算，
-        与 cn_cost_restate 的 realized-回撤曲线同构，不含持仓浮盈）。
-        名义钱包口径 peak-to-trough 仅 ~1.9% 永不触发（冻结版已注明禁用）。
+        1M（冻结版写死，小尼第 20 轮复验钉死公式）= (raw_peak − raw_total) /
+        1_000_000——**绝对差额 ÷ 固定分母**，不是相对比例（相对口径下名义/原始
+        线性缩放约掉、峰值仅 1.87% 永不触发，实测零触发即此因）。
+        raw 序列 = 引擎 wallet 名义值（起始 14,285,714 占位 + CN 真实已实现利润
+        累加），其差额即 CN 真实已实现盈亏（profit_abs 本为真实 CNY 元）。
         对称恢复、无滞回 → 纯函数。"""
-        total = to_original_equity(float(self.wallets.get_total_stake_amount()))
+        raw = float(self.wallets.get_total_stake_amount())
         peak = getattr(self, "_arm_a_peak", None)
-        if peak is None or total > peak:
-            self._arm_a_peak = total
-            peak = total
+        if peak is None or raw > peak:
+            self._arm_a_peak = raw
+            peak = raw
         if peak <= 0:
             return 1.0
-        dd = 1.0 - total / peak
+        dd = (peak - raw) / self.ORIGINAL_EQUITY  # 冻结式：绝对跌幅/原始权益 1M
         for thresh, scale in reversed(self.ARM_A_TIERS):  # 从高阈值起（DD≥15% 优先）
-            if dd >= thresh - 1e-12:  # 浮点残差护栏（折算 14.2857 的精度尾部）
+            if dd >= thresh - 1e-12:  # 浮点残差护栏
                 return scale
         return 1.0
 
