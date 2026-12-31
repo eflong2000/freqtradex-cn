@@ -377,8 +377,9 @@ class ChanSmartMoneyStrategyCN(ChanSmartMoneyStrategy):
             # 组合回撤约束（预注册 12-31 883fa0f 冻结，跑后不得回调）：
             # ② 组合总风险预算 = 原始权益×4%（同时持仓合计名义风险上限，主线）
             # ③ 单品种名义风险 cap = 原始权益×2%（兜底）
-            # 口径：已持仓名义风险 = Σ |open−initial_stop|×手数×乘数（入场首损口径，
-            # 与新仓 dist 同口径）；原始权益经 to_original_equity 单一折算源。
+            # 口径：已持仓名义风险 = Σ |open−入场首损memo|×手数×乘数（计划 1R，
+            # 不含出场滑点 tick；与新仓 dist 同口径，见 _open_nominal_risk）；
+            # 原始权益经 to_original_equity 单一折算源。
             equity_orig = to_original_equity(float(
                 (getattr(self, "config", None) or {}).get("dry_run_wallet") or 0.0))
             if equity_orig > 0:
