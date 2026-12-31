@@ -217,6 +217,16 @@ class ChanSmartMoneyStrategyCN(ChanSmartMoneyStrategy):
     RISK_BUDGET_PCT = 0.015  # Phase 3.2 保守预算 1.5%（阶段 0 约束卡 2% 为上界）
     COMB_RISK_BUDGET_PCT = 0.04  # 组合总风险预算（预注册 12-31：原始权益×4%，主线）
     SYM_RISK_CAP_PCT = 0.02      # 单品种名义风险 cap（预注册 12-31：原始权益×2%，兜底）
+    # ---- v9 机制（预注册 12-31 冻结，跑完不回调；None=基线零变化）----
+    V9_MODE = None  # None|haircut|static|arma|armc|haircut_gate（子类覆盖）
+    HAIRCUT_SCALE = {  # 解释 B：scale = stop_med/(stop_med+extra_P99)，品种特定（3cbb8ac 冻结）
+        "AU": 0.1718, "AG": 0.1176, "JM": 0.1699, "SC": 0.1119, "M": 0.1856,
+        "MA": 0.1236, "TA": 0.1621, "RB": 0.1488, "SA": 0.2090, "RU": 0.1508,
+    }
+    STATIC_MULT = 0.1484  # 对照臂静态乘数（v8c 笔数加权 9 品种口径，AU 0 笔不参与）
+    ARM_A_TIERS = ((0.05, 0.75), (0.10, 0.50), (0.15, 0.25))  # 探索臂 DD 分层（5/10/15 原值）
+    ARM_C_BUDGET_MULT = 0.5  # ArmC 静态减半：组合 4%→2%、品种 2%→1%（单笔 1.5% 不动）
+    GATE_UTC_HOURS = frozenset({6, 14})  # 门控：北京14时(UTC6)/22时(UTC14)=休市前1h 不开新仓
 
     def _open_nominal_risk(self, sym=None) -> float:
         """已持仓名义风险合计（原始口径 CNY）：Σ 持仓 |open−入场首损|×手数×乘数。
@@ -256,14 +266,50 @@ class ChanSmartMoneyStrategyCN(ChanSmartMoneyStrategy):
             total += dist * lots * m
         return total
 
-    def _risk_budget(self) -> float:
+    def _risk_budget(self, sym=None) -> float:
         """单笔风险预算 = 原始权益 × 1.5%（锚定原始权益，禁名义化钱包放大）。
         原始权益 = to_original_equity(dry_run_wallet)（单一折算源，与 margin_lots
-        共用同一入口——12-31 裁死，禁止本处各写 /NOMINAL_MULT）。"""
+        共用同一入口——12-31 裁死，禁止本处各写 /NOMINAL_MULT）。
+        v9：haircut/static/armc 在预算上乘缩放；arma 组合层另行乘 DD scale
+        （ArmA 档位只乘 4%/2% 组合层，单笔 1.5% 不动——冻结版写死）。"""
         wallet = float((getattr(self, "config", None) or {}).get("dry_run_wallet") or 0.0)
         if wallet <= 0:
             return 0.0
-        return to_original_equity(wallet) * self.RISK_BUDGET_PCT
+        budget = to_original_equity(wallet) * self.RISK_BUDGET_PCT
+        mode = self.V9_MODE
+        if mode in ("haircut", "haircut_gate"):
+            budget *= self.HAIRCUT_SCALE.get(sym, 1.0)  # 品种特定；未知品种不缩放
+        elif mode == "static":
+            budget *= self.STATIC_MULT
+        elif mode == "armc":
+            budget *= self.ARM_C_BUDGET_MULT
+        return budget
+
+    def _arm_a_scale(self) -> float:
+        """ArmA 回撤分层 scale（探索臂，不计 N_eff）：基于策略层 running peak 名义
+        净值（引擎口径 = 起始权益 + 已实现利润，LocalTrade.get_total_closed_profit；
+        与引擎权益曲线的构造偏差在报告标注实测值）。对称恢复、无滞回 → 纯函数。"""
+        total = float(self.wallets.get_total_stake_amount())
+        peak = getattr(self, "_arm_a_peak", None)
+        if peak is None or total > peak:
+            self._arm_a_peak = total
+            peak = total
+        if peak <= 0:
+            return 1.0
+        dd = 1.0 - total / peak
+        for thresh, scale in reversed(self.ARM_A_TIERS):  # 从高阈值起（DD≥15% 优先）
+            if dd >= thresh:
+                return scale
+        return 1.0
+
+    def _v9_comb_cap_mult(self) -> float:
+        """组合层（4%/2%）缩放乘数：armc=静态 0.5；arma=DD 分层；其余 1.0。"""
+        mode = self.V9_MODE
+        if mode == "armc":
+            return self.ARM_C_BUDGET_MULT
+        if mode == "arma":
+            return self._arm_a_scale()
+        return 1.0
 
     def _first_stop_for_stake(self, pair: str, current_time, entry_tag, side: str,
                               entry_price: float):
@@ -364,7 +410,12 @@ class ChanSmartMoneyStrategyCN(ChanSmartMoneyStrategy):
             self._first_stop_memo = memo
         memo[f"{pair}|{current_time}"] = first_stop
         dist = abs(entry_price - first_stop)
-        risk_budget = self._risk_budget()
+        # v9 时段门控（haircut_gate 附加子臂）：休市前 1h（北京 14-15 时 / 22-23 时）
+        # 不开新仓——事前减少跨休市暴露；已持仓不追平（不引入强制平仓新机制）。
+        if self.V9_MODE == "haircut_gate":
+            if pd.Timestamp(current_time).hour in self.GATE_UTC_HOURS:
+                return 0.0
+        risk_budget = self._risk_budget(sym)
         # 风险平价仓（首损距离参与仓位；距离越大手数越小，每笔风险 ≤ 预算）
         risk_lots = int(risk_budget / (dist * mult)) if (dist > 0 and risk_budget > 0) else 0
         # 保证金约束仓（3a：available_margin = max_stake 引擎 stake_available 口径，
@@ -388,8 +439,11 @@ class ChanSmartMoneyStrategyCN(ChanSmartMoneyStrategy):
             equity_orig = to_original_equity(float(
                 (getattr(self, "config", None) or {}).get("dry_run_wallet") or 0.0))
             if equity_orig > 0:
-                comb_cap = equity_orig * self.COMB_RISK_BUDGET_PCT
-                sym_cap = equity_orig * self.SYM_RISK_CAP_PCT
+                # v9 组合层缩放（armc 静态 0.5 / arma DD 分层；haircut 只缩单笔预算
+                # 不缩组合 cap——冻结版：ArmA 乘 4%/2%、ArmC 乘 4%/2%、haircut 不乘）
+                cap_mult = self._v9_comb_cap_mult()
+                comb_cap = equity_orig * self.COMB_RISK_BUDGET_PCT * cap_mult
+                sym_cap = equity_orig * self.SYM_RISK_CAP_PCT * cap_mult
                 per_risk = dist * mult
                 open_total = self._open_nominal_risk()
                 open_sym = self._open_nominal_risk(sym)
