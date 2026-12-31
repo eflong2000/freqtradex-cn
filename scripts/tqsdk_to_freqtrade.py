@@ -111,9 +111,11 @@ def apply_roll_exclusion(sym: str, std: pd.DataFrame, roll_csv: Path, zone_half:
     records = []
     for _, r in rolls.iterrows():
         if zone_half is not None and tf == "5m":
-            # 索引相对（对齐小尼 roll_records 口径）：boundary_index_5m 前后各 N 根连续 bar。
+            # 索引相对（对齐小尼 roll_records 口径）：boundary 前后各 N 根连续 bar。
+            # 12-31 修复（龙哥裁）：起点收缩到 boundary（不往前剔）——boundary 前
+            # N 根跨休市会误伤换月前一日正常 bar（同 else 分支修复）。
             bi = int(r["boundary_index_5m"])
-            lo = max(0, bi - zone_half)
+            lo = max(0, bi)
             hi = min(len(std) - 1, bi + zone_half - 1)
             hit = pd.Series(False, index=std.index)
             hit.iloc[lo:hi + 1] = True
@@ -127,6 +129,14 @@ def apply_roll_exclusion(sym: str, std: pd.DataFrame, roll_csv: Path, zone_half:
             else:
                 zs = pd.Timestamp(str(r["zone_start_dt"])) - pd.Timedelta(hours=8)
                 ze = pd.Timestamp(str(r["zone_end_dt"])) - pd.Timedelta(hours=8)
+                # 12-31 修复（龙哥裁）：zone 起点不得早于 boundary_dt——roll_records
+                # 的 zone 是「boundary 前 N 根连续 bar」，会跨休市误伤换月前一日
+                # 正常交易 bar（SC 2025-02-17 血例：14:00-14:55 日盘尾被剔 → 24 根
+                # 人为缺口，止损延迟 1h 成交）。boundary 之前的旧合约数据本身连续
+                # 无污染，收缩到 boundary 只剔除切换后新合约首段（防跨合约平仓污染）。
+                b = pd.Timestamp(str(r["boundary_dt"])) - pd.Timedelta(hours=8)
+                if b > zs:
+                    zs = b
             zs, ze = zs.tz_localize("UTC"), ze.tz_localize("UTC")
             hit = (std["date"] >= zs) & (std["date"] <= ze)
             zs, ze = str(zs), str(ze)
