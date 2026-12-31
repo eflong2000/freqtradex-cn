@@ -18,6 +18,7 @@ import json
 import os
 
 import pandas as pd
+from freqtrade.persistence import Trade
 
 from cn_cost import (get_margin_rate, get_multiplier, get_price_tick,
                      max_lots_for_budget, to_original_equity)
@@ -214,6 +215,28 @@ class ChanSmartMoneyStrategyCN(ChanSmartMoneyStrategy):
     # 首损距离取「首损距离」= 入场时结构止损距离（_first_stop_for_stake 复刻
     #   _entry_stop_price 链），禁 trailing 后动态距离（look-ahead 变体）。
     RISK_BUDGET_PCT = 0.015  # Phase 3.2 保守预算 1.5%（阶段 0 约束卡 2% 为上界）
+    COMB_RISK_BUDGET_PCT = 0.04  # 组合总风险预算（预注册 12-31：原始权益×4%，主线）
+    SYM_RISK_CAP_PCT = 0.02      # 单品种名义风险 cap（预注册 12-31：原始权益×2%，兜底）
+
+    def _open_nominal_risk(self, sym=None) -> float:
+        """已持仓名义风险合计（原始口径 CNY）：Σ |open−initial_stop|×手数×乘数。
+        持仓首损取 initial_stop_loss（入场首损口径，与新仓 dist 同口径；缺省回退
+        stop_loss）；sym 给定 → 仅该品种。"""
+        total = 0.0
+        for tr in Trade.get_open_trades():
+            s = PAIR2SYM.get(tr.pair)
+            if s is None or (sym is not None and s != sym):
+                continue
+            sl = getattr(tr, "initial_stop_loss", None)
+            if sl is None or sl <= 0:
+                sl = getattr(tr, "stop_loss", None) or 0.0
+            if sl <= 0:
+                continue
+            m = get_multiplier(s)
+            dist = abs(tr.open_rate - sl)
+            lots = tr.stake_amount / (tr.open_rate * m)
+            total += dist * lots * m
+        return total
 
     def _risk_budget(self) -> float:
         """单笔风险预算 = 原始权益 × 1.5%（锚定原始权益，禁名义化钱包放大）。
@@ -326,8 +349,35 @@ class ChanSmartMoneyStrategyCN(ChanSmartMoneyStrategy):
         margin_lots = max_lots_for_budget(sym, rate, to_original_equity(max_stake),
                                           side=side)
         lots = min(risk_lots, margin_lots)
+        comb_blocked = False
+        if lots > 0:
+            # 组合回撤约束（预注册 12-31 883fa0f 冻结，跑后不得回调）：
+            # ② 组合总风险预算 = 原始权益×4%（同时持仓合计名义风险上限，主线）
+            # ③ 单品种名义风险 cap = 原始权益×2%（兜底）
+            # 口径：已持仓名义风险 = Σ |open−initial_stop|×手数×乘数（入场首损口径，
+            # 与新仓 dist 同口径）；原始权益经 to_original_equity 单一折算源。
+            equity_orig = to_original_equity(float(
+                (getattr(self, "config", None) or {}).get("dry_run_wallet") or 0.0))
+            if equity_orig > 0:
+                comb_cap = equity_orig * self.COMB_RISK_BUDGET_PCT
+                sym_cap = equity_orig * self.SYM_RISK_CAP_PCT
+                per_risk = dist * mult
+                open_total = self._open_nominal_risk()
+                open_sym = self._open_nominal_risk(sym)
+                room_comb = comb_cap - open_total - lots * per_risk
+                if room_comb < 0:
+                    lots = max(0, int((comb_cap - open_total) / per_risk))
+                room_sym = sym_cap - open_sym - lots * per_risk
+                if room_sym < 0:
+                    lots = max(0, int((sym_cap - open_sym) / per_risk))
+                if lots == 0 and (room_comb < 0 or room_sym < 0):
+                    comb_blocked = True
         if lots > 0:
             return lots * rate * mult * eps  # stake=名义（整数手）
+        if comb_blocked:
+            # 组合预算/品种 cap 已满——3b 一手豁免不适用（防「组合上限已满时
+            # 豁免放 1 手」绕过预注册的组合回撤约束）。
+            return 0.0
         # 3b 一手豁免（硬条件，缺一拒绝）：① 保证金够开 1 手（margin_lots ≥ 1，
         #   available_margin 口径）② 1 手名义风险 = 首损距离 × 乘数 × 1 ≤ 风险预算。
         # 注：条件②与 risk_lots=0（1 手风险 > 预算）数学互斥（int(x)=0 ⟺ x<1）——

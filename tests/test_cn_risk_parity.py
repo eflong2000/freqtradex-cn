@@ -79,10 +79,12 @@ def _stake(df, sym, rate, proposed=30000.0, max_stake=1400000.0, side="long",
     s = _make_strategy(df)
     if current_time is None:
         current_time = df.iloc[0]["date"]
-    return s.custom_stake_amount(
-        pair=PAIR_OF[sym], current_time=current_time, current_rate=rate,
-        proposed_stake=proposed, min_stake=10.0, max_stake=max_stake,
-        leverage=1.0, entry_tag=entry_tag, side=side)
+    # 组合约束的持仓查询需 Trade.get_open_trades（无 DB 环境）→ 统一 mock 空持仓
+    with mock.patch("ChanSmartMoneyStrategyCN.Trade.get_open_trades", return_value=[]):
+        return s.custom_stake_amount(
+            pair=PAIR_OF[sym], current_time=current_time, current_rate=rate,
+            proposed_stake=proposed, min_stake=10.0, max_stake=max_stake,
+            leverage=1.0, entry_tag=entry_tag, side=side)
 
 
 class TestRiskParityCore(unittest.TestCase):
@@ -180,7 +182,9 @@ class TestSingleConversionSource(unittest.TestCase):
         df = _df_long(2600.0)
         s = _make_strategy(df)
         with mock.patch("ChanSmartMoneyStrategyCN.to_original_equity",
-                        wraps=to_original_equity) as m:
+                        wraps=to_original_equity) as m, \
+             mock.patch("ChanSmartMoneyStrategyCN.Trade.get_open_trades",
+                        return_value=[]):
             s.custom_stake_amount(
                 pair=PAIR_OF["M"], current_time=df.iloc[0]["date"],
                 current_rate=2654.0, proposed_stake=30000.0, min_stake=10.0,
@@ -202,6 +206,64 @@ class TestSingleConversionSource(unittest.TestCase):
             margin_used, original_equity + 1e-6,
             f"{lots} 手保证金 {margin_used:.0f} > 折算后原始权益 {original_equity:.0f}"
             f"（保证金约束超原始权益承载=折算漏）")
+
+
+class TestCombRiskCap(unittest.TestCase):
+    """组合回撤约束牙（预注册 12-31 883fa0f：组合总风险预算 4% + 品种 cap 2%）。"""
+
+    @staticmethod
+    def _fake_trades(pairs_risk):
+        """构造 fake open trades：[(pair, nominal_risk_cny), ...]（open_rate×mult×lots
+        与 dist 拆成使名义风险恰为给定值）。"""
+        trades = []
+        for pair, risk in pairs_risk:
+            t = mock.Mock()
+            t.pair = pair
+            t.open_rate = 2654.0
+            t.stake_amount = 2654.0 * 10.0 * 10.0  # 10 手名义 → lots=10
+            t.initial_stop_loss = 2654.0 - risk / (10 * 10.0)  # dist=risk/100
+            t.stop_loss = t.initial_stop_loss
+            trades.append(t)
+        return trades
+
+    def _stake_with(self, pairs_risk, sym="M", max_stake=WALLET):
+        df = _df_long(2600.0)  # dist=75.8 per_risk=758
+        s = _make_strategy(df)
+        with mock.patch("ChanSmartMoneyStrategyCN.Trade.get_open_trades",
+                        return_value=self._fake_trades(pairs_risk)):
+            return s.custom_stake_amount(
+                pair=PAIR_OF[sym], current_time=df.iloc[0]["date"], current_rate=2654.0,
+                proposed_stake=30000.0, min_stake=10.0, max_stake=max_stake,
+                leverage=1.0, entry_tag=None, side="long")
+
+    def test_组合预算_缩减新仓(self):
+        # 已持仓合计名义风险 35,000（3 笔），组合预算 40,000 → 余量 5,000
+        # 新仓 risk_lots=19（风险 14,402）→ 缩减到 int(5000/758)=6 手
+        got = self._stake_with([("XRP/USDT:USDT", 12000.0), ("ETH/USDT:USDT", 13000.0),
+                                ("BNB/USDT:USDT", 10000.0)])
+        self.assertAlmostEqual(got, 6 * 2654 * 10, delta=6 * 2654 * 10 * 1e-6,
+                               msg="组合预算余量 5000 → 6 手，超预算缩减必须生效")
+
+    def test_品种cap_缩减新仓(self):
+        # 同品种（M）已持仓 18,000，cap 20,000 → 余量 2,000 → int(2000/758)=2 手
+        got = self._stake_with([("XRP/USDT:USDT", 18000.0)])
+        self.assertAlmostEqual(got, 2 * 2654 * 10, delta=2 * 2654 * 10 * 1e-6,
+                               msg="品种 cap 余量 2000 → 2 手")
+
+    def test_组合预算满_硬拒_豁免不绕过(self):
+        # 已持仓 39,500 → 余量 500 < 1 手风险 758 → lots=0
+        # 3b 豁免（margin≥1 且 1 手风险≤预算）若不拦截会放行 1 手=绕过组合预算
+        got = self._stake_with([("XRP/USDT:USDT", 39500.0)])
+        self.assertEqual(got, 0.0, msg="组合预算已满必须硬拒，3b 豁免不得绕过")
+
+    def test_品种cap满_硬拒_豁免不绕过(self):
+        got = self._stake_with([("XRP/USDT:USDT", 19500.0)])  # 余量 500 < 758
+        self.assertEqual(got, 0.0, msg="品种 cap 已满必须硬拒，3b 豁免不得绕过")
+
+    def test_无持仓_不受影响(self):
+        got = self._stake_with([])
+        self.assertAlmostEqual(got, 19 * 2654 * 10, delta=19 * 2654 * 10 * 1e-6,
+                               msg="无持仓时组合约束不得影响原风险平价仓")
 
 
 class TestOneLotExemption3b(unittest.TestCase):
