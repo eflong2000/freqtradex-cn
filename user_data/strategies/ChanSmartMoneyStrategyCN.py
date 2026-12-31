@@ -286,10 +286,13 @@ class ChanSmartMoneyStrategyCN(ChanSmartMoneyStrategy):
         return budget
 
     def _arm_a_scale(self) -> float:
-        """ArmA 回撤分层 scale（探索臂，不计 N_eff）：基于策略层 running peak 名义
-        净值（引擎口径 = 起始权益 + 已实现利润，LocalTrade.get_total_closed_profit；
-        与引擎权益曲线的构造偏差在报告标注实测值）。对称恢复、无滞回 → 纯函数。"""
-        total = float(self.wallets.get_total_stake_amount())
+        """ArmA 回撤分层 scale（探索臂，不计 N_eff）：DD 口径钉死 = abs/原始权益
+        1M（冻结版写死）——分母为原始权益（100 万 CNY），分子为自 running peak 的
+        绝对跌幅；净值序列 = 原始口径 realized equity（起始权益 + 已实现利润折算，
+        与 cn_cost_restate 的 realized-回撤曲线同构，不含持仓浮盈）。
+        名义钱包口径 peak-to-trough 仅 ~1.9% 永不触发（冻结版已注明禁用）。
+        对称恢复、无滞回 → 纯函数。"""
+        total = to_original_equity(float(self.wallets.get_total_stake_amount()))
         peak = getattr(self, "_arm_a_peak", None)
         if peak is None or total > peak:
             self._arm_a_peak = total
@@ -298,7 +301,7 @@ class ChanSmartMoneyStrategyCN(ChanSmartMoneyStrategy):
             return 1.0
         dd = 1.0 - total / peak
         for thresh, scale in reversed(self.ARM_A_TIERS):  # 从高阈值起（DD≥15% 优先）
-            if dd >= thresh:
+            if dd >= thresh - 1e-12:  # 浮点残差护栏（折算 14.2857 的精度尾部）
                 return scale
         return 1.0
 

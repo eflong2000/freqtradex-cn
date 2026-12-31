@@ -77,11 +77,26 @@ class TestV9BudgetScale(unittest.TestCase):
 
 
 class TestArmAScale(unittest.TestCase):
-    """ArmA DD 分层：5/10/15 档位、对称恢复、peak 单调。"""
+    """ArmA DD 分层：5/10/15 档位、对称恢复、peak 单调；分母=原始权益（冻结钉死）。"""
 
     def _total(self, s, v):
         s.wallets.get_total_stake_amount = lambda: float(v)
         return s._arm_a_scale()
+
+    def test_denominator_original_equity(self):
+        """DD 分母 = 原始权益 1M（口径回归牙，冻结版钉死）：v8c 原始 realized 回撤
+        28.02%（峰值）远大于名义钱包口径 1.96%——旧实现不折算（分母 1428 万）时
+        DD 被压缩 14.29 倍致零触发；折算后 DD=28% 必须触发 0.25 档。"""
+        s = _make(ChanSmartMoneyV9ArmA)
+        self._total(s, WALLET)                    # peak=100 万原始（mock 名义折算）
+        self.assertEqual(self._total(s, WALLET * 0.72), 0.25)  # DD=28% → 0.25
+
+    def test_nominal_wallet_never_trigger_semantics(self):
+        """名义口径压缩回归牙：mock 返回名义 1428万×0.972（原始 97.2 万、DD=2.8%
+        <5%）→ 无档。锁定「折算后 2.8% 不误触发」语义（比例不变性）。"""
+        s = _make(ChanSmartMoneyV9ArmA)
+        self._total(s, WALLET)                    # peak = 100 万（原始）
+        self.assertEqual(self._total(s, WALLET * 0.972), 1.0)  # DD=2.8% → 1.0
 
     def test_tiers(self):
         s = _make(ChanSmartMoneyV9ArmA)
@@ -101,8 +116,8 @@ class TestArmAScale(unittest.TestCase):
     def test_peak_monotonic(self):
         """peak 只升不降：新高后 DD 以新高为基准。"""
         s = _make(ChanSmartMoneyV9ArmA)
-        self._total(s, WALLET * 1.05)          # 新 peak
-        self.assertEqual(s._arm_a_peak, WALLET * 1.05)
+        self._total(s, WALLET * 1.05)          # 新 peak（原始口径 105 万）
+        self.assertAlmostEqual(s._arm_a_peak, 1050000.0, places=4)
         self._total(s, WALLET * 0.94)          # 自新 peak 回撤 10.48% → 0.5
         self.assertEqual(s._arm_a_scale(), 0.5)
 
