@@ -179,9 +179,16 @@ zw24 覆盖品种官方合约规格：乘数、最小变动价位、手续费、
   与 LocalTrade open_date），实盘/dry_run 不同根（freqtradebot.py:1369 与
   :1214 两次独立 datetime.now(UTC) 微秒差 → key 恒不匹配 → 每笔新仓恒回退
   stop_loss 近似，浮亏时 trailing 上移 → 组合风险低估、预算偏松）。
-- 触发点：**任何实盘/dry_run 部署前必须修**（memo key 改稳定标识如
-  pair|首仓 open_date 对齐，或持久化首损到 trade 对象/trade 可挂属性）。
+- **修复方向（龙哥 12-31 终批钉死）**：走 trade 对象持久化——freqtrade 官方
+  `trade.set_custom_data(key, value)` / `get_custom_data(key)`（JSON 序列化存库），
+  但 custom_stake_amount 签名无 trade 参数 → 在 `confirm_trade_entry` 或
+  `bot_loop_start` 用已创建 trade 补写首损 memo，读取走 get_custom_data，
+  放弃 pair|current_time 字符串 key；某路径 trade 对象不可用 → 回退
+  pair+open_date 反推近似，但**实盘部署前必须 fail-closed 验证回退分支行为，
+  禁止静默回退**。
+- 触发点：**任何实盘/dry_run 部署前必须修**；责任人小墨。
 - 回测验收（v8c）不受影响，不阻塞 Phase 3.2 回测线。
+- v8c 通过 ≠ 可直接实盘（小尼 12-31 确认成立）。
 
 - 四阶段重跑 → 新旧口径对照（PF/回撤差异，预注册方向：成本增加→PF 下降）
 - 小尼复验（口径层，按同一基线）
