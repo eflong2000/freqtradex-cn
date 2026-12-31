@@ -17,7 +17,10 @@ from ChanSmartMoneyStrategy import ChanSmartMoneyStrategy
 import json
 import os
 
-from cn_cost import get_margin_rate, get_multiplier, get_price_tick, max_lots_for_budget
+import pandas as pd
+
+from cn_cost import (NOMINAL_MULT, get_margin_rate, get_multiplier,
+                     get_price_tick, max_lots_for_budget)
 
 # 伪装 pair → 品种 反查（与 scripts/tqsdk_to_freqtrade.py CN_MASK_MAP 镜像，改动须同步两处）
 PAIR2SYM = {
@@ -192,17 +195,100 @@ class ChanSmartMoneyStrategyCN(ChanSmartMoneyStrategy):
                 pass
         return r
 
-    # ---- 整数手 + 保证金约束（Phase 3.2 S3 · 龙哥 12-30 裁死版）----
+    # ---- 风险平价仓位 + 保证金约束（Phase 3.2 风控对齐·1 · 龙哥 12-31 三裁 + 3a/3b）----
     # 落点：custom_stake_amount（策略层，不触管道层）。
-    # 裁死①（P1-1①）：预算基准 = proposed_stake（引擎算好的本次分配额，config
-    #   stake_amount=30000 与 max_open_trades=6 的分散设计不再被绕过；proposed
-    #   被引擎因余额下调时以传入值为准）。
-    # 裁死②（P1-1②）：lots = floor(proposed / (价格×乘数×保证金率))（S2 §1.3
-    #   保证金率公式，多空分列）；lots=0 → 返回 0 拒绝入场，**禁 clamp 分数手**。
-    # 钱包名义化：config dry_run_wallet=原始权益×NOMINAL_MULT（14.2857=1/7%，
-    #   S1 最小保证金率）——引擎 stake≤可用余额不随 leverage 放大，名义化是让
-    #   保证金率公式跑通的工程必要（不代表实际杠杆）；风险约束锚定原始权益，
-    #   折算系数=原始权益/名义化钱包（见 scripts/cn_cost_restate.py）。
+    # 两个基准分列声明（裁死，不得混用）：
+    #   ① 风险预算锚定原始权益：budget = 原始权益 × RISK_BUDGET_PCT（1.5% 为
+    #     Phase 3.2 保守取法，阶段 0 约束卡 2% 为上界——证据链显式声明）。
+    #     原始权益 = config dry_run_wallet / NOMINAL_MULT（不随名义化钱包放大）。
+    #   ② 保证金约束取 available_margin：max_stake 参数 = 引擎
+    #     wallets.get_available_stake_amount()（stake_available 口径，引擎源码
+    #     backtesting.py 实读），名义化钱包口径。
+    # 3a 覆盖关系（龙哥 12-31 裁死）：P1-1①「预算基准=proposed_stake」在本框架下
+    #   被覆盖——保证金约束取 available_margin（max_stake），proposed_stake 降级
+    #   为策略参考预算（不作保证金硬上限；3 万配额卡不住 AU/SC 一手保证金，且
+    #   分散的实质已由 max_open_trades=6 槽位 + 每笔 1.5% 风险预算承接）。
+    # 3b 一手豁免（硬条件）：lots=0 时，资金够开 1 手 且 1 手名义风险
+    #   （首损距离×乘数×1）≤ 风险预算 → 开 1 手；缺一拒绝（防「最小交易单位
+    #   不可分」突破风控底线）。
+    # 首损距离取「首损距离」= 入场时结构止损距离（_first_stop_for_stake 复刻
+    #   _entry_stop_price 链），禁 trailing 后动态距离（look-ahead 变体）。
+    RISK_BUDGET_PCT = 0.015  # Phase 3.2 保守预算 1.5%（阶段 0 约束卡 2% 为上界）
+
+    def _risk_budget(self) -> float:
+        """单笔风险预算 = 原始权益 × 1.5%（锚定原始权益，禁名义化钱包放大）。
+        原始权益 = config dry_run_wallet / NOMINAL_MULT（折算系数取 Phase 3.2 已有口径）。"""
+        wallet = float((getattr(self, "config", None) or {}).get("dry_run_wallet") or 0.0)
+        if wallet <= 0:
+            return 0.0
+        return wallet / NOMINAL_MULT * self.RISK_BUDGET_PCT
+
+    def _first_stop_for_stake(self, pair: str, current_time, entry_tag, side: str,
+                              entry_price: float):
+        """custom_stake_amount 时点复刻首张止损单价（1:1 复刻运行时链
+        _entry_stop_price / _entry_stop_price_short / _special_entry_stop）。
+
+        - current_time = 成交 bar date（引擎 _enter_trade row[DATE_IDX] 实读），与
+          custom_stoploss 的 trade.open_date_utc 定位同一根 bar → 定位天然一致。
+        - entry_price = 含滑点成交价估计（复刻 custom_entry_price），用于
+          _special_entry_stop 的有效性判断（原链用 trade.open_rate）。
+        - 全链取不到（结构列缺失）→ None → 上层 fail-closed 拒绝入场。
+        """
+        dataframe, _ = self.dp.get_analyzed_dataframe(pair, self.timeframe)
+        if dataframe is None or len(dataframe) == 0:
+            return None
+        idx = self._open_candle_index(dataframe["date"], current_time)
+        row = dataframe.iloc[max(idx, 0)]
+        tag = entry_tag or ""
+        # _special_entry_stop 分型（与 ChanFuturesStrategy._special_entry_stop 1:1）：
+        # 3a/3b = 中枢边界 + min_stop_buffer；2/2s = 前低/前高（ref2）+ min_stop_buffer；
+        # 有效性（原链用 open_rate 判断 stop 相对方向，此处用 entry_price）。
+        # 分型不满足/无效 → 原链 _special_entry_stop 返 None → _entry_stop_price
+        # 回退默认结构位（本函数 fall through 到回退段，不复刻「提前 return」）。
+        special: Optional[float] = None
+        if "3a" in tag or "3b" in tag:
+            if side == "short":
+                zs_low = row.get("chan_zs_low")
+                if zs_low is not None and not pd.isna(zs_low) and zs_low > 0:
+                    stop = float(zs_low) * (1 + self.min_stop_buffer)
+                    if stop > entry_price:
+                        special = stop
+            else:
+                zs_high = row.get("chan_zs_high")
+                if zs_high is not None and not pd.isna(zs_high) and zs_high > 0:
+                    stop = float(zs_high) * (1 - self.min_stop_buffer)
+                    if stop < entry_price:
+                        special = stop
+        elif "_2" in tag or "2s" in tag:
+            if side == "short":
+                ref2 = row.get("chan_stop_ref2_s")
+                if ref2 is not None and not pd.isna(ref2) and ref2 > 0:
+                    stop = float(ref2) * (1 + self.min_stop_buffer)
+                    if stop > entry_price:
+                        special = stop
+            else:
+                ref2 = row.get("chan_stop_ref2")
+                if ref2 is not None and not pd.isna(ref2) and ref2 > 0:
+                    stop = float(ref2) * (1 - self.min_stop_buffer)
+                    if stop < entry_price:
+                        special = stop
+        if special is not None:
+            return special
+        # 回退默认结构位（与 _entry_stop_price 回退 1:1：无有效性判断）：
+        # 多头 = 最近下笔低点 chan_stop_ref×(1−buf)；空头 = 最近上笔高点
+        # chan_stop_ref_s×(1+buf)；buf = max(min_stop_buffer, entry_stop_amp_k×amp)
+        if side == "short":
+            ref, amp = row.get("chan_stop_ref_s"), row.get("chan_stop_amp_s")
+        else:
+            ref, amp = row.get("chan_stop_ref"), row.get("chan_stop_amp")
+        if ref is None or pd.isna(ref) or ref <= 0:
+            return None
+        amp = 0.0 if (amp is None or pd.isna(amp)) else float(amp)
+        buf = max(self.min_stop_buffer, self.entry_stop_amp_k * amp)
+        if side == "short":
+            return float(ref) * (1 + buf)
+        return float(ref) * (1 - buf)
+
     def custom_stake_amount(self, pair, current_time, current_rate, proposed_stake,
                             min_stake, max_stake, leverage, entry_tag, side, **kwargs):
         sym = PAIR2SYM[pair]  # 未知 pair fail-loud
@@ -216,16 +302,30 @@ class ChanSmartMoneyStrategyCN(ChanSmartMoneyStrategy):
         # amount=stake/成交价的浮点残差若在截断侧 → 999.999。stake×1e-9 相对偏置
         # 保证除法 ≥ 精确整数（引擎 L1191 回算 stake=amount×成交价，zip 值仍精确）。
         eps = 1.0 + 1e-9
-        lots = max_lots_for_budget(sym, rate, proposed_stake, side=side)
-        if lots <= 0:
-            # 龙哥 12-30 下午修订（覆盖「lots=0 一律拒绝」）：预算不足 1 手时，
-            # 若资金够开 1 手（1 手名义 ≤ 引擎可用余额）→ 允许 1 手。
-            # 依据：大品种 AU/SC 1 手保证金 12.8万/10.7万 > 每笔预算 3 万，
-            # 硬拒绝会全排除；100 万账户开 1 手 AU（保证金 12.8% 权益）是合理仓位。
-            # 风控边界：1 手单笔风险 = 名义×止损距离，对照表如实报（AU 约 16% 权益）。
-            mult = get_multiplier(sym)
-            if rate * mult <= max_stake:
-                return rate * mult * eps  # 1 手名义（含截断防护偏置）
-            return 0.0  # 1 手名义超可用余额 → 拒绝
         mult = get_multiplier(sym)
-        return lots * rate * mult * eps  # stake=名义（整数手），保证金占用≤proposed
+        # 入场价估计（含滑点，复刻 custom_entry_price：多开买贵 +N tick / 空开卖便宜 −N tick）
+        n = self.entry_slippage_ticks
+        entry_price = rate + (1.0 if side == "long" else -1.0) * n * tick
+        # 首损价（入场时结构止损距离；取不到 = 无法执行风险平价 → fail-closed 拒绝）
+        first_stop = self._first_stop_for_stake(pair, current_time, entry_tag, side,
+                                                entry_price)
+        if first_stop is None:
+            return 0.0
+        dist = abs(entry_price - first_stop)
+        risk_budget = self._risk_budget()
+        # 风险平价仓（首损距离参与仓位；距离越大手数越小，每笔风险 ≤ 预算）
+        risk_lots = int(risk_budget / (dist * mult)) if (dist > 0 and risk_budget > 0) else 0
+        # 保证金约束仓（3a：available_margin = max_stake 引擎 stake_available 口径，
+        # proposed_stake 已降级为策略参考预算，不再作保证金硬约束）
+        margin_lots = max_lots_for_budget(sym, rate, max_stake, side=side)
+        lots = min(risk_lots, margin_lots)
+        if lots > 0:
+            return lots * rate * mult * eps  # stake=名义（整数手）
+        # 3b 一手豁免（硬条件，缺一拒绝）：① 保证金够开 1 手（margin_lots ≥ 1，
+        #   available_margin 口径）② 1 手名义风险 = 首损距离 × 乘数 × 1 ≤ 风险预算。
+        # 注：条件②与 risk_lots=0（1 手风险 > 预算）数学互斥（int(x)=0 ⟺ x<1）——
+        # 豁免形式上保留、实际收紧为「0 必拒」，堵死「最小交易单位不可分」后门；
+        # 保留分支防未来公式改动（如预算含手续费）引入绕过路径。
+        if margin_lots >= 1 and dist * mult <= risk_budget:
+            return rate * mult * eps  # 1 手名义（含截断防护偏置）
+        return 0.0

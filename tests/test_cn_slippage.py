@@ -23,6 +23,8 @@ import zipfile
 from pathlib import Path
 from unittest import mock
 
+import pandas as pd
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "user_data" / "strategies"))
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -330,39 +332,25 @@ class TestMaxLots(unittest.TestCase):
 
 
 class TestCustomStakeAmount(unittest.TestCase):
-    """S3：整数手 + 保证金约束（龙哥 12-30 裁死版：预算=proposed_stake，
-    保证金率公式，lots=0 拒绝入场禁 clamp）。"""
+    """S3：整数手 + 保证金约束 + 风险平价（12-31 3a/3b 覆盖 12-30 proposed 版）。
+    数值细节造牙见 tests/test_cn_risk_parity.py；本组保留冒烟 + fail-loud。"""
 
     def _stake(self, sym, rate, proposed, side="long", min_stake=10.0,
                max_stake=1400000.0):
         s = _make_strategy()
+        # 空 df mock：首损价取不到 → 验证 fail-closed 拒绝路径
+        s.dp = mock.Mock()
+        s.dp.get_analyzed_dataframe = lambda pair, tf: (pd.DataFrame(), {})
         return s.custom_stake_amount(
             pair=PAIR_OF[sym], current_time=None, current_rate=rate,
             proposed_stake=proposed, min_stake=min_stake, max_stake=max_stake,
             leverage=1.0, entry_tag=None, side=side)
 
-    def test_M按proposed开十六手(self):
-        # M 2654×10×7% = 1857.8 元/手保证金；proposed 30000 → 16 手
-        # stake 名义 = 16×2654×10 = 424640；保证金占用 29724.8 ≤ 30000
-        got = self._stake("M", 2654.0, 30000.0)
-        self.assertAlmostEqual(got, 16 * 2654 * 10, delta=16 * 2654 * 10 * 1e-6)
-
-    def test_M保证金占用不超proposed(self):
-        lots = 16
-        margin_used = lots * 2654.0 * 10 * 0.07
-        self.assertLessEqual(margin_used, 30000.0)
-
-    def test_AU每手保证金超proposed_拒绝0(self):
-        # 旧裁（12-30 上午）造牙①：AU 800×1000×16% = 128000 > proposed 30000
-        # 现已被龙哥下午修订覆盖：预算不足 1 手时若资金够 → 允许 1 手。
-        # 本条改验证修订后行为：max_stake 充足时 AU 开 1 手（名义 800000）。
-        got = self._stake("AU", 800.0, 30000.0)
-        self.assertAlmostEqual(got, 1 * 800 * 1000, delta=800.0e-3)
-
-    def test_AU一手名义超余额_拒绝0(self):
-        # 修订边界：1 手名义 80 万 > max_stake 60 万 → 仍拒绝
-        got = self._stake("AU", 800.0, 30000.0, max_stake=600000.0)
-        self.assertEqual(got, 0.0)
+    def test_无结构列_fail_closed拒绝(self):
+        # 12-31 风控对齐：无 dp/dataframe（首损价取不到）→ fail-closed 拒绝 0
+        # （旧 12-30 proposed 版会按预算开手——proposed 已降级，不再参与硬约束）
+        self.assertEqual(self._stake("M", 2654.0, 30000.0), 0.0)
+        self.assertEqual(self._stake("AU", 800.0, 30000.0), 0.0)
 
     def test_整数手牙_浮点噪声通过(self):
         # 小尼第 15 轮③：0.999999 手（IEEE754 尾差）属噪声 → 通过
@@ -373,23 +361,6 @@ class TestCustomStakeAmount(unittest.TestCase):
         # 小尼第 15 轮③：0.162 手是真分数手（逻辑错误）→ 必炸
         from s3_e2e_verify import check_integer_lots
         self.assertIsNotNone(check_integer_lots(162.0, 1000.0))
-
-    def test_M刚好一手_占用不超proposed(self):
-        # 裁死造牙②：proposed=2000（≥1手1857.8、<2手3715.6）→ lots=1
-        got = self._stake("M", 2654.0, 2000.0)
-        self.assertAlmostEqual(got, 1 * 2654 * 10, delta=26.54e-3)
-        # 取整后保证金占用 1857.8 ≤ proposed 2000
-        self.assertLessEqual(1 * 2654.0 * 10 * 0.07, 2000.0)
-
-    def test_M不足一手保证金_修订后开一手(self):
-        # 龙哥 12-30 下午修订：proposed=1500 < 1 手保证金 1857.8 → 资金够
-        # （1 手名义 26540 ≤ max_stake）→ 允许 1 手（旧裁是拒绝 0）
-        self.assertAlmostEqual(self._stake("M", 2654.0, 1500.0), 1 * 2654 * 10, delta=26.54e-3)
-
-    def test_AG解锁_保证金率口径开一手(self):
-        # AG 5823×15×16% = 13975.2 元/手保证金 ≤ 30000 → 2 手（名义 2×5823×15）
-        got = self._stake("AG", 5823.0, 30000.0)
-        self.assertAlmostEqual(got, 2 * 5823 * 15, delta=2 * 5823 * 15 * 1e-6)
 
     def test_未知pair_fail_loud(self):
         s = _make_strategy()
