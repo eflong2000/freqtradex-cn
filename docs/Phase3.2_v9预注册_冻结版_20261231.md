@@ -45,23 +45,39 @@ v9_haircut_scale_freeze.py。
 - 落点同主臂（risk_budget × 0.1484 全品种统一）
 - 判据：若主臂与对照臂 **Calmar 相同 → haircut 无增量价值（只是换名义降仓），FAIL 归档**
 
-### AU 0 笔归因（龙哥裁示先归因后落码 · 已核）
+### AU 0 笔归因（龙哥裁示先归因后落码 · 二轮修正定谳）
 
-- **结论 = 可能 B 变体**：AU 信号充足（全年 235 个：107 多 + 128 空，2025-01 起探针
-  实证），非信号缺失（A ✗）非数据异常（C ✗，BTC feather 180,405 行完整、价格形态与
-  v6 交易价吻合）；**被拒路径 = 信号以 1p 背驰通道为主（chanS_1p/chan_1p），该通道
-  止损位依赖背驰结构列（chan_bs_short/chan_s_short/chan_b_short），在 BTC 伪装数据上
-  为 None → _first_stop_for_stake 复刻取不到 → first_stop=None → custom_stake_amount
-  fail-closed 返回 0 → 引擎静默跳过（backtesting.py:1172 不计数，故 v7/v8c
-  RejectedEntrySignals=0）**
-- v6 有 AU 77 笔 = 旧仓位算法无 fail-closed 首损要求；f71e5fb（09:41）落「首损取不到
-  fail-closed」后 AU 归零——**fail-closed 设计正确，副作用是映射数据上背驰结构缺失的
-  品种被整体挡在门外**
-- 对 v9 的影响（写死）：AU 在 v9 中仍将 0 笔（结构未变）→ **v9 验收 = 9 品种有效集**
-  （报告标题/结论须写明「10 品种池、AU 0 笔未生效」）；AU 的 haircut scale 0.1718 标注
-  「未生效」；对照臂 0.1484 维持 9 品种加权不重算
-- 挂账（不阻塞 v9）：BTC 伪装数据背驰结构缺失根因深挖（是 5m 笔/段参数不适配还是
-  伪装价格形态问题），与「伪装映射 vs 真实品种边界」同族，另行排期
+- **结论 = 伪 markets 限额截断 max_stake（B 变体·数据配置层，非策略 bug）**：
+  - AU 信号充足（1 月 82 个、全年 235 个）✅ 非 A；BTC feather 完整 ✅ 非 C
+  - **实证链**：AuProbeStrategy 日志（真实回测环境）——BTC/USDT（AU 映射）传入
+    custom_stake_amount 的 max_stake = **rate×1000 = 一手名义（63.4 万）**；
+    对照 BNB/USDT（SC 映射）max_stake = **avail 全额 1414 万** → SC 正常交易 4 笔
+  - 根因：伪 markets（回测不连交易所，从数据/配置生成）里 BTC/USDT 的
+    limits["cost"]["max"]=1000 合约 → 引擎 max_stake_amount = 1000×contractSize×rate
+    = 一手名义 → min(avail, max_pair) = 63.4 万
+  - 策略层连锁：3a 保证金约束 margin_lots = floor(to_original_equity(63.4万)=44,408
+    / AU 一手保证金 rate×1000×16%≈101,504) = **0** → 3b 豁免（margin_lots≥1）失败
+    → return 0 → 引擎静默跳过（backtesting.py:1172，RejectedEntrySignals=0）
+  - **真实世界对照**：AU 一手保证金 ≈10.1 万 = 原始权益 100 万的 10%，完全开得起；
+    是伪装限额把它压到 4.4 万原始 → 拒绝。**v6 有 AU 77 笔 = 旧算法用 proposed_stake
+    （3 万/笔）路径，不经过 max_stake 保证金折算**
+- **前次归因作废声明**：「背驰结构缺失 → first_stop=None → fail-closed」是**探针
+  环境伪影**（dp 缓存未按回测语义注入：candle_type futures + slice index + Trade.use_db）
+  ——正确复刻后 first_stop=631.61 正常返回、stake 可正。已作废，不得引用
+- **v6 的 AU 77 笔标注（龙哥裁示，不变）**：v6 旧算法纯保证金约束（无首损计算），
+  背驰结构无关；其首损基于占位/默认值（非有效结构首损），**损益不可作为业绩引用**
+- **对 v9 的影响（写死）**：AU 在 v9 中仍将 0 笔（伪 markets 限额未修）→ 报告标题/
+  结论处写 **「10 品种池、AU 因 BTC/USDT 伪 markets 的 max-stake 限额被压至一手名义、
+  margin_lots=0 被拒，0 笔未生效；v9 验收为 9 品种有效集」**——不得简写为「9 品种
+  策略」；AU 的 haircut scale 0.1718 标注「未生效」；对照臂 0.1484 维持 9 品种加权
+  不重算（报告注明「AU 未生效、不参与加权」）
+- **已知边界（写死）**：AU 0 笔源于伪装映射方案的已知边界（伪 markets 限额），根因
+  修复（exchange markets limits 修正）另行排期挂账，v9 不修、**不构成对 v9 结论的
+  质疑依据**；修复时须连带重议对照臂加权口径（AU 入集后 0.1484 是否重算）
+- **报告必含项（透明度，龙哥裁示）**：①「伪装数据质量」小节——AU 未生效原因（伪
+  markets 限额）、v8c 487 笔通道分布（1p 53%/3a 33%/3a空 14%）；②「fail-closed
+  拦截信号数」统计项（按品种、按通道）——引擎静默跳过不计数，报告须显式呈现，
+  不得「0 笔且无解释」
 
 ## 三、探索臂（不计 N_eff、不签收依据）
 
