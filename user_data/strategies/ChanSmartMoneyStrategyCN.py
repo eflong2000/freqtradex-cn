@@ -316,8 +316,13 @@ class ChanSmartMoneyStrategyCN(ChanSmartMoneyStrategy):
         # 风险平价仓（首损距离参与仓位；距离越大手数越小，每笔风险 ≤ 预算）
         risk_lots = int(risk_budget / (dist * mult)) if (dist > 0 and risk_budget > 0) else 0
         # 保证金约束仓（3a：available_margin = max_stake 引擎 stake_available 口径，
-        # proposed_stake 已降级为策略参考预算，不再作保证金硬约束）
-        margin_lots = max_lots_for_budget(sym, rate, max_stake, side=side)
+        # proposed_stake 已降级为策略参考预算，不再作保证金硬约束）。
+        # 量纲折算（小克复核 CRITICAL · 12-31）：max_stake 是名义化钱包口径
+        # （原始权益×NOMINAL_MULT），rate×mult×margin_rate 是真实 CNY 每手保证金——
+        # 分子必须 /NOMINAL_MULT 折回原始口径，否则 margin_lots 放大 14.28 倍
+        # （保证金约束形同虚设，真实世界爆仓而回测不报）。
+        margin_lots = max_lots_for_budget(sym, rate, max_stake / NOMINAL_MULT,
+                                          side=side)
         lots = min(risk_lots, margin_lots)
         if lots > 0:
             return lots * rate * mult * eps  # stake=名义（整数手）

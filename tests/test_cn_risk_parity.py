@@ -144,15 +144,29 @@ class TestMarginBase3a(unittest.TestCase):
     def test_max_stake约束生效(self):
         # M 2654、ref=2645、amp=0 → buf=0.008 → stop=2623.84 → entry=2655 → dist=31.16
         # risk_lots=floor(15000/311.6)=48 手
-        # max_stake=50000 → margin_lots=floor(50000/1857.8)=26 → lots=26
-        # max_stake=1000000 → margin_lots=538 → lots=48（风险平价主导）
+        # max_stake 是名义化钱包口径，须 /NOMINAL_MULT 折回原始口径：
+        # max_stake=50000 → 折算 3500 → margin_lots=floor(3500/1857.8)=1 → lots=1
+        # max_stake=1000000 → 折算 70000 → margin_lots=floor(70000/1857.8)=37 → lots=37
         df = _df_long(2645.0, amp=0.0)
         got_small = _stake(df, "M", 2654.0, max_stake=50000.0)
         got_big = _stake(df, "M", 2654.0, max_stake=1000000.0)
-        self.assertAlmostEqual(got_small, 26 * 2654 * 10, delta=26 * 2654 * 10 * 1e-6,
-                               msg="max_stake=50000 时保证金约束仓=26 手必须生效")
-        self.assertAlmostEqual(got_big, 48 * 2654 * 10, delta=48 * 2654 * 10 * 1e-6,
-                               msg="max_stake 充足时风险平价仓=48 手主导")
+        self.assertAlmostEqual(got_small, 1 * 2654 * 10, delta=26.54e-3,
+                               msg="max_stake=50000 折算后保证金约束仓=1 手必须生效")
+        self.assertAlmostEqual(got_big, 37 * 2654 * 10, delta=37 * 2654 * 10 * 1e-6,
+                               msg="max_stake=1000000 折算后保证金约束仓=37 手必须生效")
+
+    def test_名义化钱包量纲折算_防保证金放大(self):
+        # 小克复核 CRITICAL 补牙：真实引擎 max_stake=名义化 14285714，若分子不折算
+        # → margin_lots 放大 14.28 倍（爆仓假绿）。构造极小首损（3a 中枢边界贴近
+        # 入场价）使 risk_lots 巨大、margin 主导：
+        # zs_high=2676 → stop=2676×0.992=2654.592 < entry 2655 → dist=0.408
+        # risk=4.08 元/手 → risk_lots=3676 手
+        # 正确 margin_lots=floor((14285714/14.2857)/1857.8)=538 → lots=min(3676,538)=538
+        # 不折算则 lots=3676（保证金 683 万 > 原始权益 100 万 = 爆仓假绿）
+        df = _df_long(2650.0, zs_high=2676.0)
+        got = _stake(df, "M", 2654.0, max_stake=WALLET, entry_tag="chan_3a")
+        self.assertAlmostEqual(got, 538 * 2654 * 10, delta=538 * 2654 * 10 * 1e-6,
+                               msg="名义化钱包须折算：538 手正确；3676 手=量纲 bug 复发")
 
 
 class TestOneLotExemption3b(unittest.TestCase):
@@ -186,7 +200,7 @@ class TestTagBranches(unittest.TestCase):
         # 多头 tag=chan_3a：zs_high=2660 → stop=2660×0.992=2638.72 < entry 2655 → 有效
         # dist=2655−2638.72=16.28 → risk_lots=floor(15000/162.8)=92 手
         df = _df_long(2600.0, zs_high=2660.0)
-        got = _stake(df, "M", 2654.0, entry_tag="chan_3a")
+        got = _stake(df, "M", 2654.0, max_stake=WALLET, entry_tag="chan_3a")
         self.assertAlmostEqual(got, 92 * 2654 * 10, delta=92 * 2654 * 10 * 1e-6)
 
     def test_多头3a_中枢在下方无效_回退默认(self):
@@ -207,7 +221,7 @@ class TestTagBranches(unittest.TestCase):
         # 空头 tag=chanS_3a：zs_low=2640 → stop=2640×1.008=2661.12 > entry 2653 → 有效
         # dist=2661.12−2653=8.12 → risk_lots=floor(15000/81.2)=184 手
         df = _df_short(2700.0, zs_low=2640.0)
-        got = _stake(df, "M", 2654.0, side="short", entry_tag="chanS_3a")
+        got = _stake(df, "M", 2654.0, max_stake=WALLET, side="short", entry_tag="chanS_3a")
         self.assertAlmostEqual(got, 184 * 2654 * 10, delta=184 * 2654 * 10 * 1e-6)
 
     def test_空头3a_中枢在上方无效_回退默认(self):
