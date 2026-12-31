@@ -52,13 +52,13 @@ def per_trade(d, trades, label):
         lots = t.get("stake_amount", 0) / (t["open_rate"] * mult)  # 手数（stake=名义）
         nominal_risk = dist * lots * mult           # 名义首损风险（CNY）
         nominal_pct = nominal_risk / EQUITY * 100
-        profit_cn = t.get("profit_abs", 0)   # 近似 CN 净利（restate 主口径=毛利−费用，逐笔差≤费用）
+        profit_abs = t.get("profit_abs", 0)   # 引擎 profit_abs（非 CN 净利！CN 口径见 restate/第18轮复验）
         rows.append({
             "pair": pair, "sym": sym, "od": od, "is_short": is_s,
             "open": t["open_rate"], "sl": sl, "dist": round(dist, 4),
             "lots": round(lots, 4),
             "nominal_risk": nominal_risk, "nominal_pct": nominal_pct,
-            "profit_cn": profit_cn,
+            "profit_abs": profit_abs,
             "exit_reason": t.get("exit_reason", ""),
             "close_rate": t.get("close_rate", 0),
         })
@@ -73,7 +73,7 @@ def per_trade(d, trades, label):
         print(f"   >1.5%: {r['sym']} {r['od'][:10]} {'空' if r['is_short'] else '多'} "
               f"dist={r['dist']} lots={r['lots']} 风险={r['nominal_pct']:.2f}%")
     # ② 最差 5 笔 + 跳空披露
-    worst = sorted(rows, key=lambda x: x["profit_cn"])[:5]
+    worst = sorted(rows, key=lambda x: x["profit_abs"])[:5]
     print(f"[②最差5笔·{label}]")
     for r in worst:
         # 跳空判定：止损单成交价越过首损价（多: close<sl-δ 空: close>sl+δ），δ=2tick
@@ -83,8 +83,8 @@ def per_trade(d, trades, label):
                (r["is_short"] and r["close_rate"] > r["sl"] + 0.01):
                 gap = "⛔跳空穿越"
         print(f"   {r['sym']} {r['od'][:10]} {'空' if r['is_short'] else '多'} "
-              f"名义风险={r['nominal_pct']:.2f}% 实际CN={r['profit_cn']:+.0f} "
-              f"({r['profit_cn']/EQUITY*100:+.2f}%) open={r['open']} sl={r['sl']} "
+              f"名义风险={r['nominal_pct']:.2f}% profit_abs(引擎)={r['profit_abs']:+.0f} "
+              f"({r['profit_abs']/EQUITY*100:+.2f}%) open={r['open']} sl={r['sl']} "
               f"close={r['close_rate']} lots={r['lots']} {gap}")
     return rows
 
@@ -101,5 +101,5 @@ print("   回撤 realized 25.09%；CN 净利 +91,695.64 元")
 print(f"[④交易集] v6=612 笔, v7={len(t7)} 笔 → 必变 ✅")
 # 名义风险分布对比
 print(f"[对照] 名义首损风险 max: v6=3.81% → v7={max(r['nominal_pct'] for r in r7):.2f}%")
-print(f"[对照] 最差单笔: v6=-50,580.13 元(-5.06%) → v7={min(r['profit_cn'] for r in r7):+.0f} 元"
-      f"({min(r['profit_cn'] for r in r7)/EQUITY*100:+.2f}%)")
+print(f"[对照] 最差单笔: v6=-50,580.13 元(-5.06%) → v7={min(r['profit_abs'] for r in r7):+.0f} 元"
+      f"({min(r['profit_abs'] for r in r7)/EQUITY*100:+.2f}%)")
