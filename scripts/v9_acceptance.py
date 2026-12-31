@@ -152,7 +152,6 @@ def analyze(name, trades, first_sl):
             max_risk_pct = max(max_risk_pct, risk / ORIGINAL_EQUITY * 100)
     # gap 判定：SL 退出且出场价越过首损 >2 tick（双边口径，小尼第 19 轮钉）
     gap_net = 0.0
-    loss_net = 0.0
     n_gap = 0
     for p, t in zip(per_trade, trades):
         if p["reason"] not in SL_REASONS:
@@ -175,8 +174,8 @@ def analyze(name, trades, first_sl):
             n_gap += 1
             if p["net_cn"] < 0:
                 gap_net += -p["net_cn"]
-        if p["net_cn"] < 0:
-            loss_net += -p["net_cn"]
+    # 总亏损 = 全部亏损笔 CN 净亏（含非 SL 退出笔——小尼口径「全部 CN 亏损」）
+    loss_net = sum(-p["net_cn"] for p in per_trade if p["net_cn"] < 0)
     gap_pct = gap_net / loss_net * 100 if loss_net > 0 else float("nan")
     # TP/SL 拆分（engine + CN）
     def split():
