@@ -227,8 +227,13 @@ class ChanSmartMoneyStrategyCN(ChanSmartMoneyStrategy):
           （第二次证伪，禁用）；
         - 唯一精确源 = 入场时 custom_stake_amount 算出的 first_stop → 记录进
           _first_stop_memo（key=pair|open_date，成交 bar 与 open_date 同根）。
-          进程重启后的旧持仓 memo 缺失 → 回退「风险侧 stop_loss」近似（只影响
-          dry_run 重启场景，回测单进程全程 memo 完整）。"""
+          回测路径同根（backtesting.py:1142 current_time=row date 同传
+          custom_stake_amount 与 LocalTrade open_date，trade_model.py:537-538
+          open_date_utc 仅换时区）→ memo 完整无回退；
+          ⚠️ 实盘/dry_run 路径不同根（freqtradebot.py:1369 与 :1214 两次独立
+          datetime.now(UTC) 微秒差 → key 恒不匹配 → 每笔新仓都回退，且回退用
+          stop_loss 会因棘轮浮亏上移而低估组合风险）——阻塞挂账：实盘部署前
+          必须修（memo key 改稳定标识或持久化首损），责任人小墨。"""
         memo = getattr(self, "_first_stop_memo", None) or {}
         total = 0.0
         for tr in Trade.get_open_trades():

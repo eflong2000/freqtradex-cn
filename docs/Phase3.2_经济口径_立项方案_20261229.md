@@ -172,6 +172,17 @@ zw24 覆盖品种官方合约规格：乘数、最小变动价位、手续费、
   ———带着它们跑 = 新口径数字仍可能踩 P1-A 同族「读回放行但数据缺口静默」和
   C 批「合成造牙全绿但真实数据炸」盲区，以及风控口径脱节（单笔风险超标/退出
   结构不自洽）。重跑数字比首跑更重要，前置只能更严不能更松
+
+### 实盘部署前阻塞挂账（12-31 裁决二新增 · 责任人小墨）
+- **memo key 实盘不同根**：组合约束 _first_stop_memo 的 key=pair|open_date
+  在回测同根（backtesting.py:1142 同一 current_time 同传 custom_stake_amount
+  与 LocalTrade open_date），实盘/dry_run 不同根（freqtradebot.py:1369 与
+  :1214 两次独立 datetime.now(UTC) 微秒差 → key 恒不匹配 → 每笔新仓恒回退
+  stop_loss 近似，浮亏时 trailing 上移 → 组合风险低估、预算偏松）。
+- 触发点：**任何实盘/dry_run 部署前必须修**（memo key 改稳定标识如
+  pair|首仓 open_date 对齐，或持久化首损到 trade 对象/trade 可挂属性）。
+- 回测验收（v8c）不受影响，不阻塞 Phase 3.2 回测线。
+
 - 四阶段重跑 → 新旧口径对照（PF/回撤差异，预注册方向：成本增加→PF 下降）
 - 小尼复验（口径层，按同一基线）
 
