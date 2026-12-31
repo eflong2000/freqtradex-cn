@@ -209,6 +209,19 @@ def get_margin_rate(symbol: str, side: str = "long") -> float:
 NOMINAL_MULT = 1.0 / 0.07
 
 
+def to_original_equity(nominal_amount: float) -> float:
+    """【单一折算源 · 龙哥 12-31 裁死】名义化金额 → 原始权益口径金额。
+
+    所有「名义化钱包/引擎金额 → 原始口径」的折算必须走本函数，禁止各处
+    各写 /NOMINAL_MULT（12-31 量纲 bug 教训：risk 分支折了、margin 分支漏折，
+    保证金约束放大 14.28 倍形同虚设——单一入口 + 跨分支测试堵复发）。
+    折算系数 = 1 / NOMINAL_MULT = 0.07（原始权益/名义化钱包）。
+    """
+    if nominal_amount <= 0:
+        return 0.0
+    return nominal_amount / NOMINAL_MULT
+
+
 def max_lots_nominal(symbol: str, price: float, budget: float) -> int:
     """【已废弃 · 12-30 龙哥裁】名义全额口径被保证金率口径取代
     （max_lots_for_budget）。保留此 stub 防历史引用断裂。"""

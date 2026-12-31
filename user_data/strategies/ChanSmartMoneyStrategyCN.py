@@ -19,8 +19,8 @@ import os
 
 import pandas as pd
 
-from cn_cost import (NOMINAL_MULT, get_margin_rate, get_multiplier,
-                     get_price_tick, max_lots_for_budget)
+from cn_cost import (get_margin_rate, get_multiplier, get_price_tick,
+                     max_lots_for_budget, to_original_equity)
 
 # 伪装 pair → 品种 反查（与 scripts/tqsdk_to_freqtrade.py CN_MASK_MAP 镜像，改动须同步两处）
 PAIR2SYM = {
@@ -217,11 +217,12 @@ class ChanSmartMoneyStrategyCN(ChanSmartMoneyStrategy):
 
     def _risk_budget(self) -> float:
         """单笔风险预算 = 原始权益 × 1.5%（锚定原始权益，禁名义化钱包放大）。
-        原始权益 = config dry_run_wallet / NOMINAL_MULT（折算系数取 Phase 3.2 已有口径）。"""
+        原始权益 = to_original_equity(dry_run_wallet)（单一折算源，与 margin_lots
+        共用同一入口——12-31 裁死，禁止本处各写 /NOMINAL_MULT）。"""
         wallet = float((getattr(self, "config", None) or {}).get("dry_run_wallet") or 0.0)
         if wallet <= 0:
             return 0.0
-        return wallet / NOMINAL_MULT * self.RISK_BUDGET_PCT
+        return to_original_equity(wallet) * self.RISK_BUDGET_PCT
 
     def _first_stop_for_stake(self, pair: str, current_time, entry_tag, side: str,
                               entry_price: float):
@@ -319,9 +320,10 @@ class ChanSmartMoneyStrategyCN(ChanSmartMoneyStrategy):
         # proposed_stake 已降级为策略参考预算，不再作保证金硬约束）。
         # 量纲折算（小克复核 CRITICAL · 12-31）：max_stake 是名义化钱包口径
         # （原始权益×NOMINAL_MULT），rate×mult×margin_rate 是真实 CNY 每手保证金——
-        # 分子必须 /NOMINAL_MULT 折回原始口径，否则 margin_lots 放大 14.28 倍
-        # （保证金约束形同虚设，真实世界爆仓而回测不报）。
-        margin_lots = max_lots_for_budget(sym, rate, max_stake / NOMINAL_MULT,
+        # 分子必须折回原始口径，否则 margin_lots 放大 14.28 倍（保证金约束形同虚设，
+        # 真实世界爆仓而回测不报）。折算走 to_original_equity 单一入口（12-31 裁死，
+        # 与 _risk_budget 共用，禁止本处各写 /NOMINAL_MULT）。
+        margin_lots = max_lots_for_budget(sym, rate, to_original_equity(max_stake),
                                           side=side)
         lots = min(risk_lots, margin_lots)
         if lots > 0:

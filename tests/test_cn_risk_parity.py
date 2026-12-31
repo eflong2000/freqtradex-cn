@@ -25,7 +25,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "user_data" / "strategies"))
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from cn_cost import NOMINAL_MULT  # noqa: E402
+from cn_cost import NOMINAL_MULT, to_original_equity  # noqa: E402
 from ChanSmartMoneyStrategyCN import ChanSmartMoneyStrategyCN  # noqa: E402
 PAIR_OF = {"M": "XRP/USDT:USDT", "AU": "BTC/USDT:USDT", "SC": "BNB/USDT:USDT"}
 # 名义化钱包 = 原始权益 100 万 × NOMINAL_MULT（与 config_futures_cn.json 一致）
@@ -167,6 +167,41 @@ class TestMarginBase3a(unittest.TestCase):
         got = _stake(df, "M", 2654.0, max_stake=WALLET, entry_tag="chan_3a")
         self.assertAlmostEqual(got, 538 * 2654 * 10, delta=538 * 2654 * 10 * 1e-6,
                                msg="名义化钱包须折算：538 手正确；3676 手=量纲 bug 复发")
+
+
+class TestSingleConversionSource(unittest.TestCase):
+    """折算单一源（龙哥 12-31 裁死）：risk/margin 两分支共用 to_original_equity，
+    堵「一边折一边漏」复发路径。"""
+
+    def test_折算走单一入口_两分支调用(self):
+        # 结构级牙：跑一次 custom_stake_amount（risk+margin 双分支），
+        # to_original_equity 必须被调用 ≥2 次（两分支都走单一入口）。
+        # 若任何分支改回硬编码 /NOMINAL_MULT → call_count 掉 → 本牙炸。
+        df = _df_long(2600.0)
+        s = _make_strategy(df)
+        with mock.patch("ChanSmartMoneyStrategyCN.to_original_equity",
+                        wraps=to_original_equity) as m:
+            s.custom_stake_amount(
+                pair=PAIR_OF["M"], current_time=df.iloc[0]["date"],
+                current_rate=2654.0, proposed_stake=30000.0, min_stake=10.0,
+                max_stake=WALLET, leverage=1.0, entry_tag=None, side="long")
+            calls = m.call_count
+        self.assertGreaterEqual(
+            calls, 2,
+            f"to_original_equity 调用 {calls} 次：有分支未走单一折算入口（一边折一边漏复发）")
+
+    def test_保证金约束不超原始权益承载(self):
+        # 数值级牙（与 538/3676 并存不替代）：margin 主导场景下，最终手数×每手
+        # 保证金不得超过折算后原始权益（≈100 万）。若折算漏掉 → 手数暴涨 → 本牙炸。
+        df = _df_long(2650.0, zs_high=2676.0)  # 极小首损 → risk_lots=3676，margin 主导
+        got = _stake(df, "M", 2654.0, max_stake=WALLET, entry_tag="chan_3a")
+        lots = round(got / (2654.0 * 10.0))
+        margin_used = lots * 2654.0 * 10.0 * 0.07
+        original_equity = to_original_equity(WALLET)
+        self.assertLessEqual(
+            margin_used, original_equity + 1e-6,
+            f"{lots} 手保证金 {margin_used:.0f} > 折算后原始权益 {original_equity:.0f}"
+            f"（保证金约束超原始权益承载=折算漏）")
 
 
 class TestOneLotExemption3b(unittest.TestCase):
