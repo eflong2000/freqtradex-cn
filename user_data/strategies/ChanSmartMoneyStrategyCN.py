@@ -219,22 +219,29 @@ class ChanSmartMoneyStrategyCN(ChanSmartMoneyStrategy):
     SYM_RISK_CAP_PCT = 0.02      # 单品种名义风险 cap（预注册 12-31：原始权益×2%，兜底）
 
     def _open_nominal_risk(self, sym=None) -> float:
-        """已持仓名义风险合计（原始口径 CNY）：Σ |open−initial_stop|×手数×乘数。
-        持仓首损取 initial_stop_loss（入场首损口径，与新仓 dist 同口径；缺省回退
-        stop_loss）；sym 给定 → 仅该品种。"""
+        """已持仓名义风险合计（原始口径 CNY）：Σ 风险侧持仓 |open−stop_loss|×手数×乘数。
+        口径说明（小尼 16:15 紧急 P1 修正）：
+        - freqtrade 的 initial_stop_loss 是入场 −20% 静态占位（v7 实证 512/516 笔
+          单笔就超组合预算），**不是**首张有效止损，禁用；
+        - 首张有效止损的运行时等价物 = stop_loss 在「风险侧」持仓上的值：trailing
+          只在有利方向移动止损（盈利时），浮亏仓的 stop_loss 恒等于入场首损；
+          盈利/保本仓（止损已越到有利侧）最坏亏损=0，风险=0 剔除。
+        - 手数用 tr.amount/乘数（引擎下单口径，不用 stake_amount 反推）。"""
         total = 0.0
         for tr in Trade.get_open_trades():
             s = PAIR2SYM.get(tr.pair)
             if s is None or (sym is not None and s != sym):
                 continue
-            sl = getattr(tr, "initial_stop_loss", None)
+            sl = getattr(tr, "stop_loss", None)
             if sl is None or sl <= 0:
-                sl = getattr(tr, "stop_loss", None) or 0.0
-            if sl <= 0:
                 continue
+            risk_side = ((not tr.is_short and sl < tr.open_rate)
+                         or (tr.is_short and sl > tr.open_rate))
+            if not risk_side:
+                continue  # 盈利/保本仓（止损已 trailing 到有利侧）风险 = 0
             m = get_multiplier(s)
             dist = abs(tr.open_rate - sl)
-            lots = tr.stake_amount / (tr.open_rate * m)
+            lots = tr.amount / m
             total += dist * lots * m
         return total
 

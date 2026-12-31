@@ -213,18 +213,69 @@ class TestCombRiskCap(unittest.TestCase):
 
     @staticmethod
     def _fake_trades(pairs_risk):
-        """构造 fake open trades：[(pair, nominal_risk_cny), ...]（open_rate×mult×lots
-        与 dist 拆成使名义风险恰为给定值）。"""
+        """构造 fake open trades（真实引擎语义）：initial_stop_loss=−20% 静态占位、
+        首损在 stop_loss、手数在 amount（=mult×手数）、is_short=False 多头。"""
         trades = []
         for pair, risk in pairs_risk:
             t = mock.Mock()
             t.pair = pair
             t.open_rate = 2654.0
-            t.stake_amount = 2654.0 * 10.0 * 10.0  # 10 手名义 → lots=10
-            t.initial_stop_loss = 2654.0 - risk / (10 * 10.0)  # dist=risk/100
-            t.stop_loss = t.initial_stop_loss
+            t.amount = 10.0 * 10.0          # M 10 手（amount=mult×手数）
+            t.initial_stop_loss = 2654.0 * 0.8  # 引擎 −20% 静态占位（旧实现误用）
+            t.stop_loss = 2654.0 - risk / (10 * 10.0)  # 首损：dist=risk/100
+            t.is_short = False
             trades.append(t)
         return trades
+
+    def test_引擎占位initial_stop_不参与风险(self):
+        # 真实引擎路径牙（小尼 16:15 P1 补牙）：initial_stop_loss=−20% 占位
+        # （2123.2）与首损 stop_loss（2579.2）并存。旧实现按 initial_stop_loss
+        # 算 dist=530.8 → 风险 5308×N（必炸）；新实现按 stop_loss 算 dist=74.8。
+        s = _make_strategy()
+        t = mock.Mock()
+        t.pair = PAIR_OF["M"]
+        t.open_rate = 2654.0
+        t.amount = 10.0          # 1 手
+        t.initial_stop_loss = 2654.0 * 0.8   # −20% 占位
+        t.stop_loss = 2579.2                 # 首损（sl<open 风险侧）
+        t.is_short = False
+        with mock.patch("ChanSmartMoneyStrategyCN.Trade.get_open_trades",
+                        return_value=[t]):
+            got = s._open_nominal_risk()
+        self.assertAlmostEqual(got, 74.8 * 1 * 10.0, delta=1e-6,
+                               msg="initial_stop_loss 占位不得参与：748 正确，"
+                                   "5308=−20% 占位误用复发")
+
+    def test_盈利仓剔除(self):
+        # 止损已 trailing 到盈利侧（多头 sl>open）→ 最坏亏损 0 → 风险 0
+        s = _make_strategy()
+        t = mock.Mock()
+        t.pair = PAIR_OF["M"]
+        t.open_rate = 2654.0
+        t.amount = 10.0
+        t.initial_stop_loss = 2123.2
+        t.stop_loss = 2700.0   # sl > open（盈利侧）
+        t.is_short = False
+        with mock.patch("ChanSmartMoneyStrategyCN.Trade.get_open_trades",
+                        return_value=[t]):
+            got = s._open_nominal_risk()
+        self.assertEqual(got, 0.0, msg="盈利仓风险必须为 0")
+
+    def test_空头风险侧(self):
+        # 空头：止损在 open 上方=风险侧；|open−sl| 计入
+        s = _make_strategy()
+        t = mock.Mock()
+        t.pair = PAIR_OF["M"]
+        t.open_rate = 2654.0
+        t.amount = 20.0          # 2 手
+        t.initial_stop_loss = 2654.0 * 1.2
+        t.stop_loss = 2654.0 + 60.0   # dist=60，sl>open 空头风险侧
+        t.is_short = True
+        with mock.patch("ChanSmartMoneyStrategyCN.Trade.get_open_trades",
+                        return_value=[t]):
+            got = s._open_nominal_risk()
+        self.assertAlmostEqual(got, 60.0 * 2 * 10.0, delta=1e-6,
+                               msg="空头风险侧 60×2 手×10=1200")
 
     def _stake_with(self, pairs_risk, sym="M", max_stake=WALLET):
         df = _df_long(2600.0)  # dist=75.8 per_risk=758
