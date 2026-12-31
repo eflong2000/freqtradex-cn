@@ -1,6 +1,8 @@
 # v9 五臂验收报告（预注册 12-31 冻结 · 机械判据）
 
-> 生成：scripts/_temp/v9_verdict_check.py + cn_cost_restate.py（CN 主口径）
+> 生成：scripts/v9_acceptance.py（CN 折算/回撤/单笔/Calmar/gap 一站式，可复跑——
+> 实测与小尼 R20 逐位一致：净利/回撤/Calmar/单笔 max/gap 占比全对上，sidecar 命中
+> 100%；旧 v9_verdict_check.py 作废）
 > 跑批：2026-12-31 22:0x–2026-01-01 03:08，timerange 20250101-20261225，10 品种 5m
 > 报告数字由脚本生成（口径单一源纪律）；AU 0 笔原因见 §四
 
@@ -20,8 +22,9 @@
 
 ## 二、判据逐条机械执行
 
-**① 回撤 ≤20%**：haircut 4.34% / static 4.32% / armc 13.17% / gate 4.96% 全 PASS；
-arma 28.02% FAIL（=v8c 完全同值）。
+**① 回撤 ≤20%**：haircut 4.34% / static 4.32% / gate 4.96% PASS；arma 初跑 28.02%
+= v8c 完全同值（实现偏离产物作废）；armc 初跑 13.17% 作废（单笔错缩，冻结口径
+重跑后另计）。
 
 **② 主臂 vs 对照臂 Calmar**：haircut 0.88 vs static 0.68 → **增量 +29% 成立**
 （品种特定分配生效：高跳空 SC 多缩至 0 笔/AG 多缩、低跳空 M/SA 少缩，保留了低风险
