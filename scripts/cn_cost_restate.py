@@ -45,9 +45,14 @@ def main(zip_path: str, caliber: str = "primary", original_equity: float = 10000
         main_name = [n for n in z.namelist() if n.endswith(".json") and "_config" not in n][0]
         d = json.loads(z.read(main_name))
     sname = "ChanSmartMoneyStrategyCN"
+    strat_keys = list(d.get("strategy", {}).keys())
     if sname not in d.get("strategy", {}):
-        print(f"[FAIL] zip 内无 {sname}: keys={list(d.get('strategy', {}).keys())}")
-        return 1
+        # v9 子类臂：取唯一 strategy key（V9 子类沿用同 trades 结构）
+        if len(strat_keys) == 1 and strat_keys[0].startswith("ChanSmartMoney"):
+            sname = strat_keys[0]
+        else:
+            print(f"[FAIL] zip 内无 {sname}: keys={strat_keys}")
+            return 1
     trades = d["strategy"][sname]["trades"]
     print(f"[{zp.name}] {len(trades)} 笔，口径={caliber}")
 
