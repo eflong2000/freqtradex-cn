@@ -35,12 +35,12 @@ def _df(n=60, seed=1):
         "date": dates, "open": close, "high": close + 1, "low": close - 1,
         "close": close, "volume": rng.uniform(80, 120, n),
     })
-    # atr20 比率（base 口径 = atr/close）
+    # atr20_prev（补裁裁死：ATR(20)=prev_ATR，绝对口径，TR(20)简单均值.shift(1)）
     tr = np.maximum(
         df["high"] - df["low"],
         np.maximum((df["high"] - df["close"].shift()).abs(),
                    (df["low"] - df["close"].shift()).abs()))
-    df["atr20"] = tr.rolling(20).mean() / df["close"]
+    df["atr20_prev"] = tr.rolling(20).mean().shift(1)
     return df
 
 
@@ -74,7 +74,7 @@ class TestK4StopAnchor(unittest.TestCase):
         t = _FakeTrade(open_rate=float(df.iloc[40]["close"]), is_short=False,
                        open_date_utc=df.iloc[40]["date"])
         row = df.iloc[40]
-        atr_abs = float(row["atr20"]) * float(row["close"])
+        atr_abs = float(row["atr20_prev"])
         stop = s._entry_stop_price("XRP/USDT:USDT", t)
         if anchor_mode == "prev":
             expect = float(df.iloc[39]["close"]) - 1.5 * atr_abs
@@ -105,10 +105,50 @@ class TestK4StopAnchor(unittest.TestCase):
         df = _df()
         s.dp.get_analyzed_dataframe = lambda pair, tf: (df, {})
         row = df.iloc[40]
-        atr_abs = float(row["atr20"]) * float(row["close"])
+        atr_abs = float(row["atr20_prev"])
         expect = float(df.iloc[39]["close"]) - 1.5 * atr_abs
         got = s._first_stop_for_stake("XRP/USDT:USDT", row["date"], "", "long",
                                       float(row["close"]))
+        self.assertAlmostEqual(got, expect, places=8)
+
+
+    def test_anchor_populate_produces_atr20_prev(self):
+        """补裁回归牙：锚臂 populate_indicators 产出 atr20_prev 列（TR(20)均值.shift(1)）
+        且公式逐位一致（防 atr20 无产出点 CRITICAL 复发）。"""
+        s = object.__new__(ChanSmartMoneyK4A1)
+        df = _df(80).drop(columns=["atr20_prev"])
+        from ChanSmartMoneyStrategy import ChanSmartMoneyStrategy as _Base
+        with mock.patch.object(_Base, "populate_indicators", lambda self, d, md: d):
+            out = ChanSmartMoneyStrategyCN.populate_indicators(
+                s, df.copy(), {"pair": "XRP/USDT:USDT"})
+        self.assertIn("atr20_prev", out.columns)
+        prev_close = df["close"].shift(1)
+        tr = np.maximum(
+            df["high"] - df["low"],
+            np.maximum((df["high"] - prev_close).abs(),
+                       (df["low"] - prev_close).abs()))
+        expect = tr.rolling(20).mean().shift(1)
+        got = out["atr20_prev"]
+        # 预热 21 根后逐位 equals（含 NaN 模式，QC 级严格比对）
+        cmp = (got.iloc[21:] == expect.iloc[21:]) | \
+              (got.iloc[21:].isna() & expect.iloc[21:].isna())
+        self.assertTrue(cmp.all())
+        # 基线（None）不加列
+        s0 = object.__new__(ChanSmartMoneyStrategyCN)
+        with mock.patch.object(_Base, "populate_indicators", lambda self, d, md: d):
+            out0 = ChanSmartMoneyStrategyCN.populate_indicators(
+                s0, df.copy(), {"pair": "XRP/USDT:USDT"})
+        self.assertNotIn("atr20_prev", out0.columns)
+
+    def test_k4_atr_stop_reads_prev(self):
+        """_k4_atr_stop 读 atr20_prev（绝对 ATR，不再 ×close 比率口径）。"""
+        s = _make(ChanSmartMoneyK4A1)
+        df = _df()
+        s.dp.get_analyzed_dataframe = lambda pair, tf: (df, {})
+        row = df.iloc[40]
+        anchor = float(df.iloc[39]["close"])
+        got = s._k4_atr_stop("XRP/USDT:USDT", row["date"], anchor, False)
+        expect = anchor - 1.5 * float(row["atr20_prev"])
         self.assertAlmostEqual(got, expect, places=8)
 
 

@@ -129,6 +129,21 @@ class ChanSmartMoneyStrategyCN(ChanSmartMoneyStrategy):
             ma = m["ma20_h"].reindex(dataframe.index)
             dataframe["mtf_long_ok"] = (c > ma).astype(bool)
             dataframe["mtf_short_ok"] = (c < ma).astype(bool)
+        if self.K4_STOP_ANCHOR in ("prev_close_atr", "entry_atr"):
+            # 补裁（小克 11:05，龙哥拍板）：ATR(20) 裁死 = prev_ATR——产出列名写死
+            # atr20_prev = TR(20) 简单均值 .shift(1)（绝对 ATR 口径，TR=max(high-low,
+            # |high-prev_close|, |low-prev_close|)，与 _ml_derived:156-162 同式）。
+            # prev_ATR = 前一根 bar 的 ATR20——防冲击日（开仓 bar 当天 gap 巨大）膨胀
+            # TR 推远止损；A1/A2 止损 = anchor ± 1.5×atr20_prev。基线（None）不加列。
+            prev_close = dataframe["close"].shift(1)
+            tr = pd.concat([
+                dataframe["high"] - dataframe["low"],
+                (dataframe["high"] - prev_close).abs(),
+                (dataframe["low"] - prev_close).abs(),
+            ], axis=1).max(axis=1)
+            dataframe["atr20_prev"] = tr.rolling(20).mean().shift(1)
+            # fail-loud 回归牙：锚臂产出列必须存在（防未来重构删列致静默零笔）
+            assert "atr20_prev" in dataframe.columns, "atr20_prev 产出列缺失"
         return dataframe
 
     def _apply_k4_entry_filter(self, dataframe):
@@ -379,18 +394,20 @@ class ChanSmartMoneyStrategyCN(ChanSmartMoneyStrategy):
         return 1.0
 
     def _k4_atr_stop(self, pair: str, current_time, anchor: float, is_short: bool) -> Optional[float]:
-        """K4 止损锚：anchor ± K4_ATR_K×ATR(20)。anchor=prev_close(A1)/entry(A2)。
+        """K4 止损锚：anchor ± K4_ATR_K×atr20_prev。anchor=prev_close(A1)/entry(A2)。
         与 _first_stop_for_stake 共用——仓位预算首损与运行时止损同锚（单变量纯净）。
-        ATR 取开仓 bar 的 atr20 比率列 × close（base 策略 atr20 存的是 atr/close）。"""
+        atr20_prev = TR(20) 简单均值 .shift(1)（绝对 ATR，补裁 11:05 裁死 prev_ATR）。
+        取开仓 bar 的 atr20_prev 值（列已 shift，开仓 bar 读到的即前一根 bar 的
+        ATR20——防冲击日膨胀推远止损）。"""
         dataframe, _ = self.dp.get_analyzed_dataframe(pair, self.timeframe)
         if dataframe is None or len(dataframe) == 0:
             return None
         idx = max(self._open_candle_index(dataframe["date"], current_time), 0)
         row = dataframe.iloc[idx]
-        atr_ratio = row.get("atr20")
-        if atr_ratio is None or pd.isna(atr_ratio) or float(atr_ratio) <= 0:
+        atr_prev = row.get("atr20_prev")
+        if atr_prev is None or pd.isna(atr_prev) or float(atr_prev) <= 0:
             return None
-        atr_abs = float(atr_ratio) * float(row["close"])
+        atr_abs = float(atr_prev)
         if is_short:
             return anchor + self.K4_ATR_K * atr_abs
         return anchor - self.K4_ATR_K * atr_abs
