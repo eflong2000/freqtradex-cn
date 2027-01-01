@@ -125,6 +125,16 @@ def arm_stats(name, zp):
     rows = per_trade(trades, first_sl)
     n = len(rows)
     total_net = sum(r["net"] for r in rows)
+    # realized 回撤（v9 同口径：equity=1M+cumsum(net)，mdd=(peak−v)/1M）
+    eq = ORIGINAL_EQUITY
+    peak, mdd = eq, 0.0
+    for r in rows:
+        eq += r["net"]
+        peak = max(peak, eq)
+        mdd = max(mdd, (peak - eq) / ORIGINAL_EQUITY)
+    # 简单年化（v9 口径）：净利/7年/100万（七年窗口 2545 天≈6.97 年，按 7 计）
+    ann = total_net / ORIGINAL_EQUITY / 7.0 * 100
+    calmar = ann / (mdd * 100) if mdd > 0 else float("inf")
     with_r = [r for r in rows if r["risk"] and r["risk"] > 0]
     # expectancy 每笔 R = mean(net/risk)（有首损的笔）；风险取不到笔数另报
     exp = (sum(r["net"] / r["risk"] for r in with_r) / len(with_r)) if with_r else float("nan")
@@ -153,14 +163,16 @@ def arm_stats(name, zp):
     # 机制一致性（补裁 09:51）：平均持仓时长（天）与单笔净利均值
     avg_hold_days = sum(r["hold"] for r in rows) / n if n else float("nan")
     avg_net = total_net / n if n else float("nan")
-    print(f"[{name}] {n}笔 CN净利 {total_net:,.2f} PF {pf:.4f} "
+    print(f"[{name}] {n}笔 CN净利 {total_net:,.2f} 回撤 {mdd*100:.4f}% "
+          f"年化 {ann:.4f}% Calmar {calmar:.4f} PF {pf:.4f} "
           f"expectancy {exp:.4f}R (首损命中{len(with_r)}/{n}) "
           f"均持仓 {avg_hold_days:.1f}天 均净利 {avg_net:,.2f}")
     for label, s in segs.items():
         print(f"   {label}: {s['n']}笔 净利 {s['net']:,.2f} expectancy {s['exp']:.4f}R")
     for label, s in segs2.items():
         print(f"   [{label}]: {s['n']}笔 净利 {s['net']:,.2f} expectancy {s['exp']:.4f}R")
-    return {"n": n, "net": total_net, "pf": pf, "exp": exp, "segs": segs,
+    return {"n": n, "net": total_net, "mdd": mdd, "ann": ann, "calmar": calmar,
+            "pf": pf, "exp": exp, "segs": segs,
             "segs2": segs2, "n_with_r": len(with_r),
             "avg_hold_days": avg_hold_days, "avg_net": avg_net}
 
