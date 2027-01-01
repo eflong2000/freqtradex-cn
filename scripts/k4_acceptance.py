@@ -136,8 +136,11 @@ def arm_stats(name, zp):
     ann = total_net / ORIGINAL_EQUITY / 7.0 * 100
     calmar = ann / (mdd * 100) if mdd > 0 else float("inf")
     with_r = [r for r in rows if r["risk"] and r["risk"] > 0]
-    # expectancy 每笔 R = mean(net/risk)（有首损的笔）；风险取不到笔数另报
+    # expectancy 每笔 R = mean(net/risk)（等权 R，有首损的笔）；风险取不到笔数另报
     exp = (sum(r["net"] / r["risk"] for r in with_r) / len(with_r)) if with_r else float("nan")
+    # 金额加权 R = Σnet/Σrisk（B 臂框架③：R 与 CN 符号相反时分列，不混用）
+    exp_cnw = (sum(r["net"] for r in with_r) / sum(r["risk"] for r in with_r)) \
+        if with_r and sum(r["risk"] for r in with_r) else float("nan")
     pos = sum(r["net"] for r in rows if r["net"] > 0)
     neg = abs(sum(r["net"] for r in rows if r["net"] < 0))
     pf = pos / neg if neg > 0 else float("inf")
@@ -165,8 +168,10 @@ def arm_stats(name, zp):
     avg_net = total_net / n if n else float("nan")
     print(f"[{name}] {n}笔 CN净利 {total_net:,.2f} 回撤 {mdd*100:.4f}% "
           f"年化 {ann:.4f}% Calmar {calmar:.4f} PF {pf:.4f} "
-          f"expectancy {exp:.4f}R (首损命中{len(with_r)}/{n}) "
+          f"expectancy {exp:.4f}R(等权) {exp_cnw:.4f}R(金额加权) (首损命中{len(with_r)}/{n}) "
           f"均持仓 {avg_hold_days:.1f}天 均净利 {avg_net:,.2f}")
+    if (exp > 0) != (exp_cnw > 0):
+        print(f"   ⚠ R/CN 符号相反：等权R {exp:+.4f} vs 金额加权R {exp_cnw:+.4f}——分列不混用")
     for label, s in segs.items():
         print(f"   {label}: {s['n']}笔 净利 {s['net']:,.2f} expectancy {s['exp']:.4f}R")
     for label, s in segs2.items():
