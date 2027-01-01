@@ -35,6 +35,9 @@ PAIR2SYM = {"BTC/USDT:USDT": "AU", "ETH/USDT:USDT": "AG", "SOL/USDT:USDT": "JM",
             "ADA/USDT:USDT": "TA", "AVAX/USDT:USDT": "RB", "LINK/USDT:USDT": "SA",
             "LTC/USDT:USDT": "RU"}
 SEGMENTS = [(2020, 2022, "2020-22"), (2023, 2024, "2023-24"), (2025, 2026, "2025-26")]
+# 补裁（小克 09:51）：A1 验收并列报告两段——2020-2023（前置）/ 2024-2026（近两年
+# ddkklau OOS 段）；提升若全集中 2024-2026 须标「提升集中于近两年，前置段未验证」
+SEGMENTS_2 = [(2020, 2023, "2020-2023"), (2024, 2026, "2024-2026")]
 
 
 def _beijing_date(iso: str) -> str:
@@ -53,6 +56,14 @@ def _sl_key(pair: str, open_date: str, is_short: bool) -> str:
     if dt.tzinfo is not None:
         dt = dt.replace(tzinfo=None)
     return f"{pair}|{dt:%Y-%m-%d %H:%M:%S}|{is_short}"
+
+
+def _hold_days(open_date: str, close_date: str) -> float:
+    """持仓天数 = close − open（自然天）。"""
+    from datetime import datetime
+    o = datetime.fromisoformat(str(open_date).replace("Z", "+00:00"))
+    c = datetime.fromisoformat(str(close_date).replace("Z", "+00:00"))
+    return (c - o).total_seconds() / 86400.0
 
 
 def _load_specs():
@@ -104,6 +115,7 @@ def per_trade(trades, first_sl):
         rows.append({
             "net": net, "risk": risk, "year": int(_beijing_date(t["open_date"])[:4]),
             "reason": t.get("exit_reason"),
+            "hold": _hold_days(t["open_date"], t["close_date"]),
         })
     return rows
 
@@ -128,12 +140,29 @@ def arm_stats(name, zp):
             "net": sum(r["net"] for r in srows),
             "exp": (sum(r["net"] / r["risk"] for r in sw) / len(sw)) if sw else float("nan"),
         }
+    # 补裁两段并列（2020-2023 / 2024-2026，ddkklau OOS 段）
+    segs2 = {}
+    for y0, y1, label in SEGMENTS_2:
+        srows = [r for r in rows if y0 <= r["year"] <= y1]
+        sw = [r for r in srows if r["risk"] and r["risk"] > 0]
+        segs2[label] = {
+            "n": len(srows),
+            "net": sum(r["net"] for r in srows),
+            "exp": (sum(r["net"] / r["risk"] for r in sw) / len(sw)) if sw else float("nan"),
+        }
+    # 机制一致性（补裁 09:51）：平均持仓时长（天）与单笔净利均值
+    avg_hold_days = sum(r["hold"] for r in rows) / n if n else float("nan")
+    avg_net = total_net / n if n else float("nan")
     print(f"[{name}] {n}笔 CN净利 {total_net:,.2f} PF {pf:.4f} "
-          f"expectancy {exp:.4f}R (首损命中{len(with_r)}/{n})")
+          f"expectancy {exp:.4f}R (首损命中{len(with_r)}/{n}) "
+          f"均持仓 {avg_hold_days:.1f}天 均净利 {avg_net:,.2f}")
     for label, s in segs.items():
         print(f"   {label}: {s['n']}笔 净利 {s['net']:,.2f} expectancy {s['exp']:.4f}R")
+    for label, s in segs2.items():
+        print(f"   [{label}]: {s['n']}笔 净利 {s['net']:,.2f} expectancy {s['exp']:.4f}R")
     return {"n": n, "net": total_net, "pf": pf, "exp": exp, "segs": segs,
-            "n_with_r": len(with_r)}
+            "segs2": segs2, "n_with_r": len(with_r),
+            "avg_hold_days": avg_hold_days, "avg_net": avg_net}
 
 
 def main():
@@ -167,7 +196,27 @@ def main():
                 b2 = dpf >= 0.1 and dexp >= 0
                 verdict = "签收" if (b1 or b2) else "归档"
                 print(f"A1 主臂: Δexp {dexp:+.4f}R ΔPF {dpf:+.4f} "
-                      f"分支一{dexp>=0.05 and dpf>=0} 分支二{dpf>=0.1 and dexp>=0} → {verdict}")
+                      f"分支一{dexp >= 0.05 and dpf >= 0} 分支二{dpf >= 0.1 and dexp >= 0} → {verdict}")
+                # 补裁②机制一致性：exp 提升伴随单笔收益下降/持仓缩短 = 先验 trade-off
+                if a["exp"] > a0["exp"]:
+                    d_net = a["avg_net"] - a0["avg_net"]
+                    d_hold = a["avg_hold_days"] - a0["avg_hold_days"]
+                    if d_net < 0 or d_hold < 0:
+                        print(f"A1 机制一致性: 均净利 {d_net:+,.2f} 均持仓 {d_hold:+,.1f}天"
+                              f"——exp 提升伴随单笔收益下降/持仓缩短，符合外部先验"
+                              f"trade-off（趋势利润换风控），非失败")
+                    else:
+                        print(f"A1 机制一致性: 均净利 {d_net:+,.2f} 均持仓 {d_hold:+,.1f}天"
+                              f"——未伴随收益/持仓收缩，提升路径待归因分开")
+                # 补裁①两段并列：提升是否全集中 2024-2026（ddkklau OOS 段）
+                pre = a["segs2"].get("2020-2023", {}).get("exp", float("nan"))
+                post = a["segs2"].get("2024-2026", {}).get("exp", float("nan"))
+                pre0 = a0["segs2"].get("2020-2023", {}).get("exp", float("nan"))
+                post0 = a0["segs2"].get("2024-2026", {}).get("exp", float("nan"))
+                if not (pre != pre) and not (post != post) and not (pre0 != pre0) and not (post0 != post0):
+                    if (post - post0) > 0.05 and (pre - pre0) <= 0.05:
+                        print("A1 两段警示: 提升集中于 2024-2026（近两年），前置段"
+                              " 2020-2023 未验证——不因七年均值过线就签收")
             else:
                 obs = dexp >= 0.05 and cut <= 30
                 flag = " 纯降频（无 expectancy 提升）" if (cut > 0 and dexp < 0.05) else ""
