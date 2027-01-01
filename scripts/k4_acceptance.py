@@ -1,0 +1,179 @@
+# -*- coding: utf-8 -*-
+"""第四刀 K4 验收总脚本（可复跑 · 口径单一源）
+
+对 k4_{A0,A1,A2,B1,B2,B3} 臂 zip 逐臂计算（七年全样本 20200102-20261225）：
+  - 交易数 / CN 净利（compute_cn_cost 口径）
+  - expectancy（每笔 R）= mean(每笔 CN 净利 / 每笔初始风险 R)，R = |open−first_sl|×amount
+  - PF = Σ正净利 / |Σ负净利|
+  - 七年三段分段稳定度：2020-22 / 2023-24 / 2025-26 各段 expectancy 方向，
+    与全样本同向的段数 ≥2/3
+  - A1 主臂两分支内 AND：分支一 expectancy↑≥0.05R 且 PF 不降；分支二 PF↑≥0.1 且
+    expectancy 不降（对 A0 比较）
+  - 探索臂观察线：expectancy 提升 ≥0.05R 且交易数削减 ≤30%（纯降频无 expectancy
+    提升 → 标注）
+  - B1/B2/B3 交易数削减率
+
+运行：.venv/Scripts/python.exe scripts/k4_acceptance.py
+"""
+import json
+import sys
+import zipfile
+from pathlib import Path
+
+import pandas as pd
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(ROOT / "user_data" / "strategies"))
+
+from cn_cost import compute_cn_cost  # noqa: E402
+
+ORIGINAL_EQUITY = 1000000.0
+RESULTS = ROOT / "user_data" / "backtest_results"
+PAIR2SYM = {"BTC/USDT:USDT": "AU", "ETH/USDT:USDT": "AG", "SOL/USDT:USDT": "JM",
+            "BNB/USDT:USDT": "SC", "XRP/USDT:USDT": "M", "DOGE/USDT:USDT": "MA",
+            "ADA/USDT:USDT": "TA", "AVAX/USDT:USDT": "RB", "LINK/USDT:USDT": "SA",
+            "LTC/USDT:USDT": "RU"}
+SEGMENTS = [(2020, 2022, "2020-22"), (2023, 2024, "2023-24"), (2025, 2026, "2025-26")]
+
+
+def _beijing_date(iso: str) -> str:
+    from datetime import datetime, timedelta, timezone
+    dt = datetime.fromisoformat(str(iso).replace("Z", "+00:00"))
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    dt = dt.astimezone(timezone(timedelta(hours=8)))
+    d = dt + timedelta(days=1) if dt.hour >= 21 else dt
+    return d.strftime("%Y-%m-%d")
+
+
+def _sl_key(pair: str, open_date: str, is_short: bool) -> str:
+    from datetime import datetime
+    dt = datetime.fromisoformat(str(open_date).replace("Z", "+00:00"))
+    if dt.tzinfo is not None:
+        dt = dt.replace(tzinfo=None)
+    return f"{pair}|{dt:%Y-%m-%d %H:%M:%S}|{is_short}"
+
+
+def _load_specs():
+    with open(ROOT / "user_data" / "configs" / "cn_futures_specs.json",
+              encoding="utf-8") as f:
+        return json.load(f)["specs"]
+
+
+def _mult_of(sym: str) -> float:
+    return float(_load_specs()[sym]["multiplier"])
+
+
+def load_arm(zp: Path):
+    with zipfile.ZipFile(zp) as z:
+        main = [n for n in z.namelist() if n.endswith(".json") and "_config" not in n][0]
+        d = json.loads(z.read(main))
+    sname = [k for k in d["strategy"] if k.startswith("ChanSmartMoney")][0]
+    trades = d["strategy"][sname]["trades"]
+    zm = zp.stat().st_mtime
+    first_sl = None
+    for p in sorted(RESULTS.glob("_first_sl_*.json")):
+        if abs(p.stat().st_mtime - zm) <= 300:
+            with open(p, encoding="utf-8") as f:
+                first_sl = json.load(f)
+            break
+    return trades, first_sl
+
+
+def per_trade(trades, first_sl):
+    rows = []
+    for t in trades:
+        sym = PAIR2SYM[t["pair"]]
+        lots = int(round(t["amount"] / _mult_of(sym)))
+        close_today = _beijing_date(t["open_date"]) == _beijing_date(t["close_date"])
+        cb = compute_cn_cost(sym, float(t["open_rate"]), float(t["close_rate"]),
+                             lots=lots, side="short" if t.get("is_short") else "long",
+                             close_today=close_today, slip_ticks=0, caliber="primary")
+        direction = -1.0 if t.get("is_short") else 1.0
+        gross = (float(t["close_rate"]) - float(t["open_rate"])) * t["amount"] * direction
+        net = gross - cb.fee_open - cb.fee_close
+        # 初始风险 R：|open − first_sl| × amount（CN 元）；sidecar 取不到 → None
+        sl = None
+        if first_sl:
+            e = first_sl.get(t["pair"], {}).get(
+                _sl_key(t["pair"], t["open_date"], bool(t.get("is_short"))))
+            if e is not None:
+                sl = float(e)
+        risk = None if sl is None else abs(float(t["open_rate"]) - sl) * t["amount"]
+        rows.append({
+            "net": net, "risk": risk, "year": int(_beijing_date(t["open_date"])[:4]),
+            "reason": t.get("exit_reason"),
+        })
+    return rows
+
+
+def arm_stats(name, zp):
+    trades, first_sl = load_arm(zp)
+    rows = per_trade(trades, first_sl)
+    n = len(rows)
+    total_net = sum(r["net"] for r in rows)
+    with_r = [r for r in rows if r["risk"] and r["risk"] > 0]
+    # expectancy 每笔 R = mean(net/risk)（有首损的笔）；风险取不到笔数另报
+    exp = (sum(r["net"] / r["risk"] for r in with_r) / len(with_r)) if with_r else float("nan")
+    pos = sum(r["net"] for r in rows if r["net"] > 0)
+    neg = abs(sum(r["net"] for r in rows if r["net"] < 0))
+    pf = pos / neg if neg > 0 else float("inf")
+    segs = {}
+    for y0, y1, label in SEGMENTS:
+        srows = [r for r in rows if y0 <= r["year"] <= y1]
+        sw = [r for r in srows if r["risk"] and r["risk"] > 0]
+        segs[label] = {
+            "n": len(srows),
+            "net": sum(r["net"] for r in srows),
+            "exp": (sum(r["net"] / r["risk"] for r in sw) / len(sw)) if sw else float("nan"),
+        }
+    print(f"[{name}] {n}笔 CN净利 {total_net:,.2f} PF {pf:.4f} "
+          f"expectancy {exp:.4f}R (首损命中{len(with_r)}/{n})")
+    for label, s in segs.items():
+        print(f"   {label}: {s['n']}笔 净利 {s['net']:,.2f} expectancy {s['exp']:.4f}R")
+    return {"n": n, "net": total_net, "pf": pf, "exp": exp, "segs": segs,
+            "n_with_r": len(with_r)}
+
+
+def main():
+    print("== K4 第四刀验收（七年全样本，冻结版 knife4 判据）==")
+    arms = ["A0", "A1", "A2", "B1", "B2", "B3"]
+    stats = {}
+    for arm in arms:
+        hits = sorted(RESULTS.glob(f"k4_{arm}-*.zip")) or sorted(RESULTS.glob(f"k4_{arm}/*.zip"))
+        if not hits:
+            print(f"[{arm}] 无产物（未跑/跑批中）")
+            continue
+        zp = hits[-1] if len(hits) == 1 else sorted(hits)[-1]
+        stats[arm] = arm_stats(arm, zp)
+    a0 = stats.get("A0")
+    if a0:
+        # 段稳定度（对 A0 自身：各段 expectancy 方向与全样本同向计数）
+        same = 0
+        for _, s in a0["segs"].items():
+            if (s["exp"] > 0) == (a0["exp"] > 0):
+                same += 1
+        print(f"A0 分段稳定度: {same}/3 同向（判据 ≥2/3）")
+        for arm in ["A1", "A2", "B1", "B2", "B3"]:
+            a = stats.get(arm)
+            if not a:
+                continue
+            dexp = a["exp"] - a0["exp"]
+            dpf = a["pf"] - a0["pf"]
+            cut = (a0["n"] - a["n"]) / a0["n"] * 100 if a0["n"] else 0.0
+            if arm == "A1":
+                b1 = dexp >= 0.05 and dpf >= 0
+                b2 = dpf >= 0.1 and dexp >= 0
+                verdict = "签收" if (b1 or b2) else "归档"
+                print(f"A1 主臂: Δexp {dexp:+.4f}R ΔPF {dpf:+.4f} "
+                      f"分支一{dexp>=0.05 and dpf>=0} 分支二{dpf>=0.1 and dexp>=0} → {verdict}")
+            else:
+                obs = dexp >= 0.05 and cut <= 30
+                flag = " 纯降频（无 expectancy 提升）" if (cut > 0 and dexp < 0.05) else ""
+                print(f"{arm} 观察线: Δexp {dexp:+.4f}R 交易数削减 {cut:.1f}% → "
+                      f"{'过线(仅观察)' if obs else '不过线'}{flag}")
+
+
+if __name__ == "__main__":
+    main()
