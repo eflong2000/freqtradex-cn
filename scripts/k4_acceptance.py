@@ -177,6 +177,88 @@ def arm_stats(name, zp):
             "avg_hold_days": avg_hold_days, "avg_net": avg_net}
 
 
+def _feather_name(pair: str) -> str:
+    return pair.replace("/", "_").replace(":", "_")
+
+
+def _daily_gap_p90() -> dict:
+    """每品种日级 gap%（日开盘/前日收盘−1）的 P90 阈值（1h feather 聚合）。"""
+    out = {}
+    for pair, sym in PAIR2SYM.items():
+        fp = ROOT / "user_data" / "data" / "zw24" / "futures" / \
+            f"{_feather_name(pair)}-1h-futures.feather"
+        if not fp.exists():
+            continue
+        df = pd.read_feather(fp)
+        df["day"] = pd.to_datetime(df["date"]).dt.tz_localize(None).dt.date \
+            if getattr(pd.to_datetime(df["date"]).dt, "tz", None) is not None else \
+            pd.to_datetime(df["date"]).dt.date
+        dopen = df.groupby("day")["open"].first()
+        dclose = df.groupby("day")["close"].last()
+        gap = (dopen / dclose.shift(1) - 1).abs().dropna()
+        if len(gap):
+            out[sym] = float(gap.quantile(0.90))
+    return out
+
+
+def shock_day_check(a0_zip: Path, a1_zip: Path):
+    """冲击日检查（补裁 11:05③）：冲击日=|gap%|>品种 7 年 gap P90 的开仓日；
+    A1 止损距离须显著小于 A0 结构止损距离，否则机制一致性 FAIL。"""
+    p90 = _daily_gap_p90()
+    print(f"冲击日 P90 阈值: { {k: f'{v*100:.2f}%' for k, v in p90.items()} }")
+    res = {}
+    for tag, zp in (("A0", a0_zip), ("A1", a1_zip)):
+        trades, first_sl = load_arm(zp)
+        rows = []
+        for t in trades:
+            if not first_sl:
+                continue
+            e = first_sl.get(t["pair"], {}).get(
+                _sl_key(t["pair"], t["open_date"], bool(t.get("is_short"))))
+            if e is None:
+                continue
+            sym = PAIR2SYM[t["pair"]]
+            bd = _beijing_date(t["open_date"])
+            rows.append({
+                "sym": sym, "day": bd,
+                "dist": abs(float(t["open_rate"]) - float(e)),
+            })
+        # 冲击日筛选：开仓日的品种 gap > P90
+        gap_by_day = {}
+        for pair, sym in PAIR2SYM.items():
+            fp = ROOT / "user_data" / "data" / "zw24" / "futures" / \
+                f"{_feather_name(pair)}-1h-futures.feather"
+            if not fp.exists():
+                continue
+            df = pd.read_feather(fp)
+            df["day"] = pd.to_datetime(df["date"]).dt.date
+            dopen = df.groupby("day")["open"].first()
+            dclose = df.groupby("day")["close"].last()
+            gap = (dopen / dclose.shift(1) - 1).abs()
+            for d, g in gap.dropna().items():
+                gap_by_day[(sym, str(d))] = float(g)
+        shock = [r for r in rows
+                 if gap_by_day.get((r["sym"], r["day"]), 0.0) > p90.get(r["sym"], 1.0)]
+        res[tag] = {"n": len(rows), "shock_n": len(shock),
+                    "shock_dist": sorted(r["dist"] for r in shock)}
+        if shock:
+            med = sorted(r["dist"] for r in shock)[len(shock) // 2]
+            print(f"{tag} 冲击日笔 {len(shock)}/{len(rows)} 止损距离中位数 {med:,.2f}")
+        else:
+            print(f"{tag} 冲击日笔 0/{len(rows)}")
+    a0s, a1s = res.get("A0", {}), res.get("A1", {})
+    if a0s.get("shock_dist") and a1s.get("shock_dist"):
+        d0 = a0s["shock_dist"][len(a0s["shock_dist"]) // 2]
+        d1 = a1s["shock_dist"][len(a1s["shock_dist"]) // 2]
+        # 显著小于：中位数至少低 10%（相对）且绝对值更低
+        ok = d1 < d0 * 0.90
+        print(f"冲击日检查: A0 中位 {d0:,.2f} vs A1 中位 {d1:,.2f} → "
+              f"{'PASS（A1 显著更近）' if ok else 'FAIL（A1 未显著更近——机制一致性 FAIL）'}")
+        return ok
+    print("冲击日检查: 数据不足，暂不可判")
+    return None
+
+
 def main():
     print("== K4 第四刀验收（七年全样本，冻结版 knife4 判据）==")
     arms = ["A0", "A1", "A2", "B1", "B2", "B3"]
@@ -234,6 +316,12 @@ def main():
                 flag = " 纯降频（无 expectancy 提升）" if (cut > 0 and dexp < 0.05) else ""
                 print(f"{arm} 观察线: Δexp {dexp:+.4f}R 交易数削减 {cut:.1f}% → "
                       f"{'过线(仅观察)' if obs else '不过线'}{flag}")
+    # 冲击日检查（补裁 11:05③）：A1 有产物且 A0 在时运行
+    if stats.get("A1") and a0:
+        a0_zp = sorted(RESULTS.glob("k4_A0-*.zip")) or sorted(RESULTS.glob("k4_A0/*.zip"))
+        a1_zp = sorted(RESULTS.glob("k4_A1-*.zip")) or sorted(RESULTS.glob("k4_A1/*.zip"))
+        if a0_zp and a1_zp:
+            shock_day_check(a0_zp[-1], a1_zp[-1])
 
 
 if __name__ == "__main__":
