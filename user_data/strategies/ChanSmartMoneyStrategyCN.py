@@ -104,6 +104,31 @@ class ChanSmartMoneyStrategyCN(ChanSmartMoneyStrategy):
             a1 = mom.abs().ewm(span=25, adjust=False).mean()
             a2 = a1.ewm(span=13, adjust=False).mean()
             dataframe["tsi"] = 100.0 * s2 / a2.replace(0, float("nan"))
+        elif self.K4_ENTRY_FILTER == "multi_tf":
+            # B3 1h 同向（小克 08:54 钉死定义）：最近一根已完结 1h bar 的 close 对
+            # 1h MA20（SMA，最近 20 根已完结 1h 收盘价简单平均）；多头 close>MA20 /
+            # 空头 close<MA20，相等=不确认（fail-closed）；「已完结」=该 1h bar 收盘
+            # 时刻 ≤ 5m 信号 bar 收盘时刻（无未来函数）；只闸进场不闸平仓。
+            pair = metadata["pair"]
+            h1 = self.dp.get_pair_dataframe(pair, "1h")
+            if h1 is None or len(h1) == 0:
+                dataframe["mtf_long_ok"] = False
+                dataframe["mtf_short_ok"] = False
+                return dataframe
+            h1 = h1.copy()
+            h1["close_time"] = h1["date"] + pd.Timedelta(hours=1)  # 1h bar 收盘时刻
+            h1["ma20_h"] = h1["close"].rolling(20).mean()
+            d5 = dataframe[["date"]].copy()
+            d5["_sig_close"] = d5["date"] + pd.Timedelta(minutes=5)  # 5m 信号 bar 收盘
+            m = pd.merge_asof(
+                d5.sort_values("_sig_close"),
+                h1[["close_time", "close", "ma20_h"]].sort_values("close_time"),
+                left_on="_sig_close", right_on="close_time", direction="backward")
+            m = m.set_index("date")
+            c = m["close"].reindex(dataframe.index)
+            ma = m["ma20_h"].reindex(dataframe.index)
+            dataframe["mtf_long_ok"] = (c > ma).astype(bool)
+            dataframe["mtf_short_ok"] = (c < ma).astype(bool)
         return dataframe
 
     def _apply_k4_entry_filter(self, dataframe):
@@ -117,8 +142,9 @@ class ChanSmartMoneyStrategyCN(ChanSmartMoneyStrategy):
             ok = dataframe["tsi"] > 0.8
             dataframe.loc[~ok.fillna(False), ["enter_long", "enter_short"]] = 0
         elif self.K4_ENTRY_FILTER == "multi_tf":
-            ok = dataframe["mtf_confirm"].fillna(False)
-            dataframe.loc[~ok, ["enter_long", "enter_short"]] = 0
+            # 多头信号用多头同向（1h close>MA20）、空头信号用空头同向（1h close<MA20）
+            dataframe.loc[~dataframe["mtf_long_ok"].fillna(False), "enter_long"] = 0
+            dataframe.loc[~dataframe["mtf_short_ok"].fillna(False), "enter_short"] = 0
         return dataframe
 
     def populate_entry_trend(self, dataframe, metadata):

@@ -23,6 +23,7 @@ sys.path.insert(0, str(ROOT / "user_data" / "strategies"))
 from ChanSmartMoneyStrategyCN import ChanSmartMoneyStrategyCN  # noqa: E402
 from ChanSmartMoneyK4Arms import (  # noqa: E402
     ChanSmartMoneyK4A1, ChanSmartMoneyK4A2, ChanSmartMoneyK4B1, ChanSmartMoneyK4B2,
+    ChanSmartMoneyK4B3,
 )
 
 
@@ -178,6 +179,53 @@ class TestK4EntryFilter(unittest.TestCase):
         ar2 = ar1.ewm(span=13, adjust=False).mean()
         tsi_r = 100.0 * sr2 / ar2.replace(0, float("nan"))
         self.assertGreater(tsi_r.iloc[-1], 0)
+
+    def test_b3_filter_direction_specific(self):
+        """B3 多周期：多头信号用多头同向闸、空头信号用空头同向闸（方向各自独立）。"""
+        s = object.__new__(ChanSmartMoneyK4B3)
+        df = _df(60)
+        df["enter_long"] = 0
+        df["enter_short"] = 0
+        df.loc[50, "enter_long"] = 1
+        df.loc[50, "enter_short"] = 1  # 同 bar 双向信号（测试独立过滤）
+        # 1h close>MA20（多头同向、空头不同向）
+        df["mtf_long_ok"] = True
+        df["mtf_short_ok"] = False
+        out = s._apply_k4_entry_filter(df)
+        self.assertEqual(out.loc[50, "enter_long"], 1)   # 多头通过
+        self.assertEqual(out.loc[50, "enter_short"], 0)  # 空头被闸
+
+    def test_b3_align_no_future(self):
+        """B3 对齐语义：已完结 1h bar 对齐（merge_asof backward 无未来函数）。
+        5m bar 收盘 14:30 → 最近已完结 1h bar = 13:00（收盘 14:00 ≤ 14:30），
+        不是 14:00（收盘 15:00 > 14:30）。"""
+        dates5 = pd.date_range("2025-01-02 13:30", periods=3, freq="5min", tz="UTC")
+        dates1 = pd.date_range("2025-01-02 12:00", periods=3, freq="1h", tz="UTC")
+        h1 = pd.DataFrame({"date": dates1, "close": [98.0, 100.0, 105.0]})
+        h1["close_time"] = h1["date"] + pd.Timedelta(hours=1)
+        h1["ma20_h"] = h1["close"].rolling(20).mean()  # 不足 20 根 → NaN
+        # 用足够历史的 MA：手工构造已含 MA20 的 1h
+        h1["ma20_h"] = [102.0, 102.0, 103.0]
+        d5 = pd.DataFrame({"date": dates5})
+        d5["_sig_close"] = d5["date"] + pd.Timedelta(minutes=5)
+        m = pd.merge_asof(
+            d5.sort_values("_sig_close"),
+            h1[["close_time", "close", "ma20_h"]].sort_values("close_time"),
+            left_on="_sig_close", right_on="close_time", direction="backward")
+        # 13:30/13:35/13:40 的 5m bar（信号收盘 13:35/13:40/13:45）
+        # → 最近已完结 1h = 12:00 的 bar（收盘 13:00 ≤ 13:35 ✅，close=98）
+        self.assertEqual(m["close"].tolist(), [98.0, 98.0, 98.0])
+        # 14:05 的 5m bar 才轮到 13:00 的 1h（收盘 14:00 ≤ 14:10 ✅）
+        d5b = pd.DataFrame({"date": pd.DatetimeIndex(
+            ["2025-01-02 14:05", "2025-01-02 15:05"], tz="UTC")})
+        d5b["_sig_close"] = d5b["date"] + pd.Timedelta(minutes=5)
+        m2 = pd.merge_asof(
+            d5b.sort_values("_sig_close"),
+            h1[["close_time", "close", "ma20_h"]].sort_values("close_time"),
+            left_on="_sig_close", right_on="close_time", direction="backward")
+        # 14:05 信号收盘 14:10 → 1h 13:00（收盘 14:00 ≤ 14:10 已完结，close=100）
+        # 15:05 信号收盘 15:10 → 1h 14:00（收盘 15:00 ≤ 15:10 已完结，close=105）
+        self.assertEqual(m2["close"].tolist(), [100.0, 105.0])
 
 
 if __name__ == "__main__":

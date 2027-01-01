@@ -31,4 +31,8 @@ class ChanSmartMoneyK4B2(ChanSmartMoneyStrategyCN):
 
 
 class ChanSmartMoneyK4B3(ChanSmartMoneyStrategyCN):
-    K4_ENTRY_FILTER = "multi_tf"  # mtf_confirm 列待 1h 同向定义确认后实现
+    K4_ENTRY_FILTER = "multi_tf"
+
+    def informative_pairs(self):
+        """B3 多周期：声明 1h informative 数据（10 伪装 pair × 1h）。"""
+        return [(p, "1h") for p in ChanSmartMoneyStrategyCN.PAIR2SYM.keys()]
