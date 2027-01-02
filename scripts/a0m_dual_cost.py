@@ -7,7 +7,9 @@
   - 套一（A0-M₁）: 统一成交额比例费 6.33e-05/边 + 零滑点（回测现用口径）
   - 套二（A0-M₂）: 国内期货真实付价（cn_cost primary）+ 每边 1 tick 滑点
   - 配对纪律: 模块套一 vs A0-M₁、模块套二 vs A0-M₂，不得跨套配对
-  - 验证锚（小克推算）: A0-M₁ ≈ −0.0176R、A0-M₂ ≈ −0.052R（=M₁−0.034R/1tick）
+  - 验证锚（小克推算，0.02% 估算口径）: A0-M₁ ≈ −0.0176R、A0-M₂ ≈ −0.052R
+    （=M₁−0.034R/1tick 估算）——**真实 1 tick（品种 price_tick）修正后：
+    A0-M₂ = −0.0694R、1tick 差 = +0.0518R**（小尼 01-02 20:24 复算逐位确认）
 """
 import json
 import sys
@@ -25,7 +27,7 @@ from k4_acceptance import PAIR2SYM, _beijing_date, _hold_days, _load_specs  # no
 
 RESULTS = ROOT / "user_data" / "backtest_results"
 TICK1_RATE = 6.33e-05  # 套一 成交额比例费/边
-TICK1_SLIP = 0.0002    # 套二 1 tick 滑点 = 0.02% 成交额/边（横向条款 L19: 60.5万/1777笔）
+# （已移除 TICK1_SLIP=0.0002 死常量——套二滑点改走 cn_cost 的品种 price_tick×lots×2）
 # 3 笔封板止损（scan_limit_stop.py 全量扫描实锤，01-02）；pair 是币 pair，用 sym 匹配
 EXCLUDE = {
     ("SA", "2021-07-28 14:00:00"),
