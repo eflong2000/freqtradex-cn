@@ -116,9 +116,10 @@ class ChanSmartMoneyStrategyCN(ChanSmartMoneyStrategy):
                 dataframe["mtf_short_ok"] = False
                 return dataframe
             h1 = h1.copy()
-            # 精度归一：feather 1h date 是 datetime64[ms,UTC]，引擎 5m 是 [ns,UTC]——
-            # merge_asof 混配会静默全 NaN→mtf 全 False→0 笔（B3 首跑实锤），先归一。
-            h1["date"] = h1["date"].astype("datetime64[ns, UTC]")
+            # 精度归一：feather 1h date 是 datetime64[ms,UTC]，引擎 5m 是 [us,UTC]——
+            # merge_asof 混配会静默全 NaN 或 MergeError（B3 首跑/重跑双实锤）。
+            # 动态跟随引擎 dtype（不同 pandas/引擎版本 ns/us 会漂移，写死不稳）。
+            h1["date"] = h1["date"].astype(dataframe["date"].dtype)
             h1["close_time"] = h1["date"] + pd.Timedelta(hours=1)  # 1h bar 收盘时刻
             h1["ma20_h"] = h1["close"].rolling(20).mean()
             d5 = dataframe[["date"]].copy()
