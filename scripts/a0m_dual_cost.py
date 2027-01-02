@@ -136,7 +136,8 @@ def main():
     print(f"\n{arm} 双成本: M₁ {e1:+.4f}R / M₂ {e2:+.4f}R (1tick差 {e1-e2:+.4f}R)")
     if arm == "A0":
         print(f"验证锚: A0-M₁≈−0.0176R 实测 {e1:+.4f}R; "
-              f"A0-M₂≈−0.052R 实测 {e2:+.4f}R (差 {e1-e2:+.4f}R)")
+              f"A0-M₂ 真实tick修正值 −0.0694R 实测 {e2:+.4f}R "
+              f"(0.02%估算锚−0.052R已废弃,1tick差 {e1-e2:+.4f}R)")
 
 
 if __name__ == "__main__":
