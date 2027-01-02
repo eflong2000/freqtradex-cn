@@ -68,8 +68,12 @@ def rows_a0m(trades, first_sl):
         gross = (float(t["close_rate"]) - float(t["open_rate"])) * t["amount"] * direction
         # 套一：成交额比例费 6.33e-05/边 ×2，零滑点（USDT 口径）
         net1 = gross - 2 * TICK1_RATE * notional
-        # 套二：套一之上每边再加 1 tick（0.02% 成交额/边）——横向条款 L19 钉死口径
-        net2 = net1 - 2 * TICK1_SLIP * notional
+        # 套二：真实付价费（cn_cost primary）+ 每边 1 tick 滑点（品种 price_tick×lots×2）
+        # （横向条款「1 tick」= 品种最小变动价位；0.02% 只是 L19 的估算注，非钉死值）
+        cb2 = compute_cn_cost(sym, float(t["open_rate"]), float(t["close_rate"]),
+                              lots=lots, side="short" if t.get("is_short") else "long",
+                              close_today=close_today, slip_ticks=1, caliber="primary")
+        net2 = gross - cb2.fee_open - cb2.fee_close - cb2.slip
         # 风险：|open − first_sl| × amount（币口径，套一套二同分母）
         sl = None
         if first_sl:
