@@ -82,13 +82,24 @@ def load_arm(zp: Path):
         d = json.loads(z.read(main))
     sname = [k for k in d["strategy"] if k.startswith("ChanSmartMoney")][0]
     trades = d["strategy"][sname]["trades"]
-    zm = zp.stat().st_mtime
-    first_sl = None
+    # sidecar 选择：按 trade key（pair|open_date|is_short）命中率投票，不依赖 mtime
+    # （龙哥 01-02 裁：cp 丢 mtime 致 ±300s 匹配失败是打补丁，修根因=按 key 匹配）
+    first_sl, best_hits = None, 0
+    sample = trades[:80]
     for p in sorted(RESULTS.glob("_first_sl_*.json")):
-        if abs(p.stat().st_mtime - zm) <= 300:
+        try:
             with open(p, encoding="utf-8") as f:
-                first_sl = json.load(f)
-            break
+                fs = json.load(f)
+        except (OSError, ValueError):
+            continue
+        hits = sum(
+            1 for t in sample
+            if t["pair"] in fs and _sl_key(t["pair"], t["open_date"],
+                                          bool(t.get("is_short"))) in fs[t["pair"]])
+        if hits > best_hits:
+            first_sl, best_hits = fs, hits
+    if best_hits == 0:
+        first_sl = None
     return trades, first_sl
 
 
@@ -116,6 +127,7 @@ def per_trade(trades, first_sl):
             "net": net, "risk": risk, "year": int(_beijing_date(t["open_date"])[:4]),
             "reason": t.get("exit_reason"),
             "hold": _hold_days(t["open_date"], t["close_date"]),
+            "amount": t["amount"],
         })
     return rows
 
@@ -264,6 +276,31 @@ def shock_day_check(a0_zip: Path, a1_zip: Path):
     return None
 
 
+def _quantile_report(name, rows):
+    """按仓位（amount）三分位报告：各档 R 均值/CN 净利/胜率。
+    龙哥 01-02 裁决三：判 R-CN 符号相反是「大仓赢小仓输」还是分布偏态。"""
+    import numpy as np
+    df = pd.DataFrame(rows)
+    if df.empty or df["amount"].nunique() < 3:
+        print(f"[{name}分档] 仓位无区分度，跳过")
+        return
+    q33, q66 = df["amount"].quantile([1 / 3, 2 / 3])
+    labels = [f"小仓(<{q33:.0f})", f"中仓({q33:.0f}~{q66:.0f})", f"大仓(>{q66:.0f})"]
+    df["bucket"] = pd.cut(df["amount"], [-np.inf, q33, q66, np.inf], labels=labels)
+    print(f"[{name} 仓位分档] 三分位阈值 q33={q33:.0f} q66={q66:.0f}")
+    for lab in labels:
+        g = df[df["bucket"] == lab]
+        if g.empty:
+            print(f"  {lab}: 0笔")
+            continue
+        rvals = [net / rk for net, rk in zip(g["net"], g["risk"])
+                 if rk and rk > 0]
+        r_mean = float(np.mean(rvals)) if rvals else float("nan")
+        win = float((g["net"] > 0).mean())
+        print(f"  {lab}: {len(g)}笔 CN净利 {g['net'].sum():,.2f} "
+              f"R均值 {r_mean:+.4f} 胜率 {win:.1%}")
+
+
 def main():
     print("== K4 第四刀验收（七年全样本，冻结版 knife4 判据）==")
     arms = ["A0", "A1", "A2", "B1", "B2", "B3"]
@@ -318,7 +355,12 @@ def main():
                               " 2020-2023 未验证——不因七年均值过线就签收")
             else:
                 obs = dexp >= 0.05 and cut <= 30
-                flag = " 纯降频（无 expectancy 提升）" if (cut > 0 and dexp < 0.05) else ""
+                if dexp >= 0.05:
+                    flag = " 达阈值" if cut <= 0.30 else f" 达阈值但削减{cut:.0%}>30%"
+                elif dexp > 0:
+                    flag = " 有正信号未达阈值(+0.05R)"  # 龙哥01-02裁：与纯降频区别定性
+                else:
+                    flag = " 纯降频（无 expectancy 提升）"
                 print(f"{arm} 观察线: Δexp {dexp:+.4f}R 交易数削减 {cut:.1f}% → "
                       f"{'过线(仅观察)' if obs else '不过线'}{flag}")
     # 冲击日检查（补裁 11:05③）：A1 有产物且 A0 在时运行
@@ -327,6 +369,10 @@ def main():
         a1_zp = sorted(RESULTS.glob("k4_A1-*.zip")) or sorted(RESULTS.glob("k4_A1/*.zip"))
         if a0_zp and a1_zp:
             shock_day_check(a0_zp[-1], a1_zp[-1])
+    # B3 仓位分档 R 分布（龙哥 01-02 裁决三：等权R负/金额加权R正 → 大仓赢小仓输？）
+    if stats.get("B3"):
+        rows = per_trade(*load_arm(sorted(RESULTS.glob("k4_B3-*.zip"))[-1]))
+        _quantile_report("B3", rows)
 
 
 if __name__ == "__main__":
