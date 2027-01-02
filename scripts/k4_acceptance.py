@@ -301,6 +301,33 @@ def _quantile_report(name, rows):
               f"R均值 {r_mean:+.4f} 胜率 {win:.1%}")
 
 
+def _distance_quantile_report(name, rows):
+    """按止损距离（risk/amount=|open−first_sl|，CN元）三分位报告。
+    龙哥 01-02 二裁：风险平价下小仓=宽止损代理，判「小仓赢」是否「宽止损赢」。"""
+    import numpy as np
+    df = pd.DataFrame(rows)
+    df["dist"] = [rk / am if rk and am else np.nan
+                  for rk, am in zip(df["risk"], df["amount"])]
+    df = df.dropna(subset=["dist"])
+    if df.empty or df["dist"].nunique() < 3:
+        print(f"[{name}止损距离分档] 数据不足，跳过")
+        return
+    q33, q66 = df["dist"].quantile([1 / 3, 2 / 3])
+    labels = [f"窄止损(<{q33:.0f})", f"中({q33:.0f}~{q66:.0f})", f"宽止损(>{q66:.0f})"]
+    df["bucket"] = pd.cut(df["dist"], [-np.inf, q33, q66, np.inf], labels=labels)
+    print(f"[{name} 止损距离分档] 三分位阈值 q33={q33:.0f} q66={q66:.0f}")
+    for lab in labels:
+        g = df[df["bucket"] == lab]
+        if g.empty:
+            print(f"  {lab}: 0笔")
+            continue
+        rvals = [n / rk for n, rk in zip(g["net"], g["risk"]) if rk and rk > 0]
+        r_mean = float(np.mean(rvals)) if rvals else float("nan")
+        win = float((g["net"] > 0).mean())
+        print(f"  {lab}: {len(g)}笔 CN净利 {g['net'].sum():,.2f} "
+              f"R均值 {r_mean:+.4f} 胜率 {win:.1%} 均止损距离 {g['dist'].mean():.0f}")
+
+
 def main():
     print("== K4 第四刀验收（七年全样本，冻结版 knife4 判据）==")
     arms = ["A0", "A1", "A2", "B1", "B2", "B3"]
@@ -373,6 +400,7 @@ def main():
     if stats.get("B3"):
         rows = per_trade(*load_arm(sorted(RESULTS.glob("k4_B3-*.zip"))[-1]))
         _quantile_report("B3", rows)
+        _distance_quantile_report("B3", rows)
 
 
 if __name__ == "__main__":
