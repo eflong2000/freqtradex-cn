@@ -116,6 +116,9 @@ class ChanSmartMoneyStrategyCN(ChanSmartMoneyStrategy):
                 dataframe["mtf_short_ok"] = False
                 return dataframe
             h1 = h1.copy()
+            # 精度归一：feather 1h date 是 datetime64[ms,UTC]，引擎 5m 是 [ns,UTC]——
+            # merge_asof 混配会静默全 NaN→mtf 全 False→0 笔（B3 首跑实锤），先归一。
+            h1["date"] = h1["date"].astype("datetime64[ns, UTC]")
             h1["close_time"] = h1["date"] + pd.Timedelta(hours=1)  # 1h bar 收盘时刻
             h1["ma20_h"] = h1["close"].rolling(20).mean()
             d5 = dataframe[["date"]].copy()
@@ -124,11 +127,15 @@ class ChanSmartMoneyStrategyCN(ChanSmartMoneyStrategy):
                 d5.sort_values("_sig_close"),
                 h1[["close_time", "close", "ma20_h"]].sort_values("close_time"),
                 left_on="_sig_close", right_on="close_time", direction="backward")
-            m = m.set_index("date")
-            c = m["close"].reindex(dataframe.index)
-            ma = m["ma20_h"].reindex(dataframe.index)
-            dataframe["mtf_long_ok"] = (c > ma).astype(bool)
-            dataframe["mtf_short_ok"] = (c < ma).astype(bool)
+            merged = m.set_index("date")[["close", "ma20_h"]]
+            # 按 date 列对齐（不依赖 dataframe.index——回测 dataframe 默认 RangeIndex）
+            aligned = dataframe[["date"]].merge(merged, left_on="date",
+                                                right_index=True, how="left")
+            dataframe["mtf_long_ok"] = (aligned["close"] > aligned["ma20_h"]).astype(bool)
+            dataframe["mtf_short_ok"] = (aligned["close"] < aligned["ma20_h"]).astype(bool)
+            # fail-loud：合并后须有有效值（预热外），全 NaN=对齐失败，禁静默全杀
+            assert dataframe["mtf_long_ok"].notna().sum() > 0, \
+                "mtf 合并全 NaN（对齐失败）"
         if self.K4_STOP_ANCHOR in ("prev_close_atr", "entry_atr"):
             # 补裁（小克 11:05，龙哥拍板）：ATR(20) 裁死 = prev_ATR——产出列名写死
             # atr20_prev = TR(20) 简单均值 .shift(1)（绝对 ATR 口径，TR=max(high-low,

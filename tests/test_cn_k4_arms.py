@@ -235,6 +235,34 @@ class TestK4EntryFilter(unittest.TestCase):
         self.assertEqual(out.loc[50, "enter_long"], 1)   # 多头通过
         self.assertEqual(out.loc[50, "enter_short"], 0)  # 空头被闸
 
+    def test_b3_ms_ns_dtype_mix(self):
+        """B3 ms/ns 精度混配回归牙：feather 1h 是 datetime64[ms,UTC]、引擎 5m 是
+        [ns,UTC]——归一化前 merge_asof 静默全 NaN→0 笔（首跑实锤），归一化后
+        mtf 列须有有效 True。"""
+        s = object.__new__(ChanSmartMoneyK4B3)
+        n = 400
+        dates5 = pd.date_range("2025-01-02 00:00", periods=n, freq="5min", tz="UTC")
+        df = pd.DataFrame({
+            "date": dates5.astype("datetime64[ns, UTC]"),
+            "open": 100.0, "high": 101.0, "low": 99.0,
+            "close": 100 + np.sin(np.arange(n) / 20), "volume": 100.0,
+        })
+        # 模拟 feather 读入的 ms 精度 1h 数据（覆盖 5m 窗口至末端，防全 bar 对齐同一根）
+        dates1 = pd.date_range("2024-12-20 00:00", periods=420, freq="1h", tz="UTC")
+        h1 = pd.DataFrame({
+            "date": dates1.astype("datetime64[ms, UTC]"),
+            "close": 100 + np.sin(np.arange(420) / 6),
+        })
+        s.dp = mock.Mock()
+        s.dp.get_pair_dataframe = lambda pair, tf: h1
+        from ChanSmartMoneyStrategy import ChanSmartMoneyStrategy as _Base
+        with mock.patch.object(_Base, "populate_indicators", lambda self, d, md: d):
+            out = ChanSmartMoneyStrategyCN.populate_indicators(
+                s, df.copy(), {"pair": "BTC/USDT:USDT"})
+        self.assertIn("mtf_long_ok", out.columns)
+        self.assertGreater(out["mtf_long_ok"].astype(bool).sum(), 0)  # 修复后非全 False
+        self.assertGreater(out["mtf_short_ok"].astype(bool).sum(), 0)
+
     def test_b3_align_no_future(self):
         """B3 对齐语义：已完结 1h bar 对齐（merge_asof backward 无未来函数）。
         5m bar 收盘 14:30 → 最近已完结 1h bar = 13:00（收盘 14:00 ≤ 14:30），
