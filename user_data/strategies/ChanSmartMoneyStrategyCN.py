@@ -20,6 +20,7 @@ from typing import Optional
 
 import pandas as pd
 from freqtrade.persistence import Trade
+from freqtrade.strategy import stoploss_from_absolute
 
 from cn_cost import (get_margin_rate, get_multiplier, get_price_tick,
                      max_lots_for_budget, to_original_equity)
@@ -192,7 +193,32 @@ class ChanSmartMoneyStrategyCN(ChanSmartMoneyStrategy):
         row = df.loc[df["date"] == current_time]
         if not row.empty and "cn_limit_hit" in row.columns and bool(row.iloc[0]["cn_limit_hit"]):
             return None
+        # E1 逻辑性证伪：方向标识翻转状态持续 N 根已完成 bar → 主动离场（不等触及首损）
+        if self.E1_ENABLED and self._e1_flip_streak(pair, trade, current_time) >= self.E1_N:
+            return "e1_logic_invalid"
         return super().custom_exit(pair, trade, current_time, current_rate, current_profit, **kwargs)
+
+    def _e1_flip_streak(self, pair, trade, current_time) -> int:
+        """E1 逻辑性证伪：方向标识翻转状态连续 N 根已完成 bar 的当前计数。
+
+        翻转状态列 = 方向标识状态（非点信号）：多头看 `chan_bsp_last` 以 `s` 开头（最近笔点是
+        sshort / 空头方向）、空头看 `chan_bsp_last` 以 `b` 开头（buy / 多头方向）。从开仓后第一根
+        已完成 bar 起逐根计数，翻转状态=1 则 streak+1，回 0 则清零（连续计数，非累计）。
+        """
+        dataframe, _ = self.dp.get_analyzed_dataframe(pair, self.timeframe)
+        if dataframe is None or len(dataframe) == 0 or "chan_bsp_last" not in dataframe.columns:
+            return 0
+        idx = self._open_candle_index(dataframe["date"], trade.open_date_utc)
+        cur = self._open_candle_index(dataframe["date"], current_time)
+        if cur <= idx:
+            return 0
+        prefix = "s" if not trade.is_short else "b"
+        streak = 0
+        for i in range(idx + 1, cur + 1):
+            v = dataframe.iloc[i].get("chan_bsp_last")
+            flipped = isinstance(v, str) and v.startswith(prefix)
+            streak = streak + 1 if flipped else 0
+        return streak
 
     # ---- 滑点（跳数滑点法 · Phase 3.2 S3 落码）----
     # 落点：custom_entry_price / custom_exit_price / custom_stoploss（策略层，不触
@@ -268,6 +294,71 @@ class ChanSmartMoneyStrategyCN(ChanSmartMoneyStrategy):
                     json.dump(self._first_sl_by_trade, f)
             except (OSError, TypeError, ValueError):
                 pass
+        # E3 trailing 确认窗口（状态机，仅 E3_ENABLED 时介入）
+        if self.E3_ENABLED:
+            return self._e3_confirm_window(pair, trade, current_time, current_rate, r)
+        return r
+
+    def _e3_confirm_window(self, pair, trade, current_time, current_rate, r):
+        """E3 trailing 确认窗口状态机。
+
+        trailing 触发（价格穿越结构跟踪止损位）后不立即离场：stop 冻结在触发值，连续 M 根
+        已完成 bar 仍在线外才离场（返回 -0.001 立即离场）；确认窗口期间首损先触发（返回首损价）。
+        状态存 trade custom_data（e3_state），跨 bar 持久。基线 r 为上游结构跟踪止损比率。
+        """
+        if r is None or r <= 0:
+            return r
+        lev = float(getattr(trade, "leverage", 1.0) or 1.0)
+        is_short = bool(getattr(trade, "is_short", False))
+        # 上游结构跟踪止损绝对价 S（从比率反推，与 _first_sl_by_trade 记录同式）
+        s_abs = current_rate * (1 + r / lev) if is_short else current_rate * (1 - r / lev)
+        if s_abs <= 0:
+            return r
+        # 首损价（入场结构止损；取不到则回退上游 r，入场链已 fail-closed）
+        if is_short:
+            entry_stop = self._entry_stop_price_short(pair, trade)
+        else:
+            entry_stop = self._entry_stop_price(pair, trade)
+        # 当前 bar 的 low/high（穿越检测；custom_stoploss 的 current_rate 是 bound 价：多头 high/空头 low）
+        dataframe, _ = self.dp.get_analyzed_dataframe(pair, self.timeframe)
+        low = high = None
+        if dataframe is not None and len(dataframe) > 0:
+            i = self._open_candle_index(dataframe["date"], current_time)
+            if i >= 0:
+                row = dataframe.iloc[i]
+                low = row.get("low")
+                high = row.get("high")
+
+        def _crossed(s: float) -> bool:
+            if is_short:
+                return high is not None and not pd.isna(high) and float(high) >= s
+            return low is not None and not pd.isna(low) and float(low) <= s
+
+        state = trade.get_custom_data("e3_state") or {}
+        if state.get("phase") != "confirming":
+            # normal：首次穿越 trailing 位（s_abs）→ 进入确认窗口，冻结 S
+            if _crossed(s_abs):
+                trade.set_custom_data("e3_state", {"phase": "confirming",
+                                                   "frozen_s": s_abs, "bars_outside": 1})
+            else:
+                return r
+        else:
+            # confirming：用冻结的 S 判断，仍在位外计数、回到位内取消
+            frozen_s = float(state.get("frozen_s", s_abs))
+            if _crossed(frozen_s):
+                bars = int(state.get("bars_outside", 0)) + 1
+                if bars >= self.E3_M:
+                    trade.set_custom_data("e3_state", {"phase": "normal"})
+                    return -0.001  # 连续 M 根仍在线外 → 立即离场
+                state["bars_outside"] = bars
+                trade.set_custom_data("e3_state", state)
+            else:
+                trade.set_custom_data("e3_state", {"phase": "normal"})
+                return r  # 回到位内 → 恢复正常 trailing
+        # 确认窗口期间：返回首损价（首损先触发；取不到首损则保持上游 r）
+        if entry_stop is not None and entry_stop > 0:
+            return stoploss_from_absolute(entry_stop, current_rate,
+                                          is_short=is_short, leverage=lev)
         return r
 
     # ---- 风险平价仓位 + 保证金约束（Phase 3.2 风控对齐·1 · 龙哥 12-31 三裁 + 3a/3b）----
@@ -313,6 +404,15 @@ class ChanSmartMoneyStrategyCN(ChanSmartMoneyStrategy):
     K4_ATR_K = 1.5
     K4_ATR_LEN = 20  # 引擎侧 ATR 列 atr20 已按 20 根算（base 策略），常量对齐
     GATE_UTC_HOURS = frozenset({6, 14})  # 门控：北京14时(UTC6)/22时(UTC14)=休市前1h 不开新仓
+
+    # ---- 第五刀 E 钩子（小克 01-02 knife5 · 离场结构 ablation）----
+    # E1（逻辑性证伪）：方向标识翻转状态（chan_bsp_last 方向，非点信号）持续 N 根已完成 bar
+    #   主动离场；E3（trailing 确认窗口）：trailing 触发后 stop 冻结、连续 M 根已完成 bar
+    #   仍在线外才离场。基线（E1/E3 都 False）行为与 v8c 逐位一致——E 钩子与 K4/V9 正交。
+    E1_ENABLED = False
+    E1_N = 12  # 翻转状态连续 N 根已完成 bar 才触发（1 小时）
+    E3_ENABLED = False
+    E3_M = 3   # trailing 触发后连续 M 根已完成 bar 仍在线外才离场（15 分钟）
 
     def _open_nominal_risk(self, sym=None) -> float:
         """已持仓名义风险合计（原始口径 CNY）：Σ 持仓 |open−入场首损|×手数×乘数。
