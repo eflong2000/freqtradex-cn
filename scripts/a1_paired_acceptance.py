@@ -68,7 +68,9 @@ def main():
         r["od"] = str(t["open_date"])
         r["is_short"] = bool(t.get("is_short"))
     a0map = rowmap([r for r in a0_rows if not r["excluded"]])
-    a1map = rowmap(a1_rows)
+    # 小尼 21:23 P1：A1 侧同样剔除 3 笔封板 artifact（A0-M 同口径）——
+    # 否则 A1map 与 A1 绝对 expectancy 被 3 笔极端亏损污染
+    a1map = rowmap([r for r in a1_rows if not r["excluded"]])
 
     # 配对：同一 (pair, od, is_short) 两臂都有
     paired = []
@@ -118,10 +120,31 @@ def main():
         ok = mean_diff >= 0.05 and lo > 0
         print(f"[{tag}] 配对差均值 {mean_diff:+.4f}R | 块bootstrap 95%CI "
               f"[{lo:+.4f}, {hi:+.4f}] | {'✅ 过' if ok else '❌ 不过'}")
-    # A1 套二下绝对期望（写两行签收口径用）
-    a1_r2 = [r["net2"] / r["risk"] for r in a1_rows if r["risk"] and r["risk"] > 0]
+    # A1 套二下绝对期望（写两行签收口径用）——剔 3 封板 artifact 同口径（小尼 P1）
+    a1_r2 = [r["net2"] / r["risk"] for r in a1_rows
+             if not r["excluded"] and r["risk"] and r["risk"] > 0]
     exp2 = float(np.mean(a1_r2)) if a1_r2 else float("nan")
-    print(f"\nA1 套二绝对 expectancy: {exp2:+.4f}R（签收后仍负则不构成经济可行）")
+    a1_r1 = [r["net1"] / r["risk"] for r in a1_rows
+             if not r["excluded"] and r["risk"] and r["risk"] > 0]
+    exp1 = float(np.mean(a1_r1)) if a1_r1 else float("nan")
+    print(f"\nA1 绝对 expectancy（剔 3 封板 artifact, n={len(a1_r2)}）: "
+          f"套一 {exp1:+.4f}R / 套二 {exp2:+.4f}R"
+          f"（签收后仍负则不构成经济可行）")
+
+    # A1 独有披露（小尼 P1 口径拆分：真独有 731 + 3 artifact + 1 common-risk 缺失）
+    a1_only_clean = [r for r in a1_rows if not r["excluded"]
+                     and (r["pair"], r["od"], r["is_short"]) not in a0map]
+    n_oc = len(a1_only_clean)
+    for tag, key in (("套一", "net1"), ("套二", "net2")):
+        rs = [r for r in a1_only_clean if r["risk"] and r["risk"] > 0]
+        tot = sum(r[key] for r in rs)
+        e = sum(r[key] / r["risk"] for r in rs) / len(rs) if rs else float("nan")
+        print(f"  A1 真独有 {n_oc} 笔（剔 3 artifact）: {tag} 净利 {tot:,.2f} "
+              f"R均值 {e:+.4f}")
+    a1_art = [r for r in a1_rows if r["excluded"]]
+    print(f"  3 笔封板 artifact（A1 未剔原值）: 套二净 "
+          f"{sum(r['net2'] for r in a1_art):,.2f}")
+    print("  1 笔 common-key risk 缺失（SOL 2022-10-24 02:05）单列，不进配对/绝对")
 
 
 if __name__ == "__main__":
